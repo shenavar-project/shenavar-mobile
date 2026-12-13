@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «گزارش مشکل»: only the problem reports (the core's `reports/`) can be handed to the share sheet;
+     the updater: only the downloaded APK (`updates/`) to Android's installer. -->
+<paths>
+    <files-path name="reports" path="reports/" />
+    <files-path name="updates" path="updates/" />
+</paths>

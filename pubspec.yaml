@@ -1,0 +1,52 @@
+name: shenavar
+description: شناور برای موبایل، همراه سامانه حضور و غیاب.
+publish_to: "none"
+version: 0.1.0+1
+
+# A native app: AOT-compiled Dart drawn by Flutter's own engine, with the iOS (Cupertino) widgets on
+# both iPhone and Android. No WebView, no HTML, nothing of the desktop's Tauri window.
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  # Flutter 3.47+ ships the Cupertino widgets as a package of their own.
+  cupertino_ui: ^1.1.7
+  # The SF-style icon font CupertinoIcons draws from.
+  cupertino_icons: ^1.0.9
+  ffi: ^2.2.0
+  mobile_scanner: ^7.5.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    # The app's icon, drawn by its mark (login, About); made by `make icons`.
+    - assets/brand/icon.png
+    # The notification sounds (the desktop's `sound` crate): iOS copies them into Library/Sounds;
+    # Android plays its own copies in res/raw.
+    - assets/sounds/
+    # The phone's own changes («تغییرات» in About, «تازه‌های این نسخه» after an update).
+    - CHANGELOG.md
+    # «مجوزها»: the core's Rust crates (`make licenses`) and the font's license.
+    - assets/licenses/rust.json
+    - assets/fonts/OFL.txt
+  # Vazirmatn (OFL, assets/fonts/OFL.txt): static weights cut from the desktop's variable font.
+  fonts:
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Vazirmatn-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Vazirmatn-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Vazirmatn-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Vazirmatn-ExtraBold.ttf
+          weight: 800

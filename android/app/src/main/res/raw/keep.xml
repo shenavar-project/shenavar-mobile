@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification sounds are looked up by name (Reminders.rawId), so shrinking must keep them. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/punch,@raw/coin,@raw/alert,@raw/secret,@raw/powerup,@raw/lotus" />

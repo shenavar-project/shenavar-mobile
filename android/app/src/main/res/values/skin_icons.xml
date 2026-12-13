@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by scripts/make-icons.py: below Android 8 a skin's icon is the main one. -->
+<resources>
+    <item name="ic_launcher_lotus" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_violet" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_green" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_spring" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_summer" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_fall" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_winter" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_xmas" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_love" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_sparkle" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_chromehearts" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_gta6" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_win98" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_winxp" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_win7" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_terminal" type="mipmap">@mipmap/ic_launcher</item>
+</resources>

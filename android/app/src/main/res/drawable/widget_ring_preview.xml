@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ring at 65% of the day, as on artboard 11: the widget picker's preview only (the widget
+     draws its own ring from the app's figures). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:pathData="M48,5.3 A42.7,42.7 0 1,1 47.99,5.3"
+        android:strokeWidth="10.6"
+        android:strokeColor="@color/widget_track"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M48,5.3 A42.7,42.7 0 1,1 13.46,73.1"
+        android:strokeWidth="10.6"
+        android:strokeLineCap="round"
+        android:strokeColor="@color/widget_accent"
+        android:fillColor="#00000000" />
+</vector>

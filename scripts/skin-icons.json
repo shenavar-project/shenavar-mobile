@@ -1,0 +1,23 @@
+{
+  "_": "The app icon per skin (asked 1405/09/17: skin-matched alternate icons): the same clock on a wave, a vertical gradient tile (top, bottom) and the glyph's color. Colors only, as the skins; Christmas also wears a Santa Claus hat (asked 1405/09/21), in the icon's 512 grid: `body` a closed path (a start point, then cubic segments c1, c2, end), `brim` a stadium (center x, y, width, height, degrees), `pompom` a circle (x, y, r), the body red with an edge of `fur`. Read by scripts/make-icons.py and, through lib/theme/app_icons.dart (a test keeps them equal), by the app's preview.",
+  "icons": [
+    {"id": "lotus", "top": "E0508F", "bottom": "B8306A", "glyph": "FFFFFF"},
+    {"id": "violet", "top": "8A6CFF", "bottom": "5A3EE0", "glyph": "FFFFFF"},
+    {"id": "green", "top": "14B07A", "bottom": "0B7A50", "glyph": "FFFFFF"},
+    {"id": "spring", "top": "8EDB6A", "bottom": "2E9E4F", "glyph": "FFFFFF"},
+    {"id": "summer", "top": "FFC04D", "bottom": "F07800", "glyph": "FFFFFF"},
+    {"id": "fall", "top": "F28A3C", "bottom": "A8401A", "glyph": "FFFFFF"},
+    {"id": "winter", "top": "9AD2FF", "bottom": "2D74C8", "glyph": "FFFFFF"},
+    {"id": "xmas", "top": "E5483C", "bottom": "9E1F1A", "glyph": "FFFFFF",
+     "hat": {"body": [[180, 96], [188, 44, 246, 6, 316, 12], [366, 16, 398, 48, 406, 88], [386, 72, 364, 68, 348, 74], [346, 82, 344, 90, 340, 98]],
+             "brim": [258, 104, 204, 50, 4], "pompom": [406, 94, 27], "red": "D7261E", "fur": "FFFFFF", "edge": 9}},
+    {"id": "love", "top": "FF7AA8", "bottom": "D9336A", "glyph": "FFFFFF"},
+    {"id": "sparkle", "top": "FF8CC6", "bottom": "E03C86", "glyph": "FFFFFF"},
+    {"id": "chromehearts", "top": "55585F", "bottom": "121214", "glyph": "E3E6EB"},
+    {"id": "gta6", "top": "8B3DFF", "bottom": "FF6A5C", "glyph": "FFFFFF"},
+    {"id": "win98", "top": "0A9A9A", "bottom": "007373", "glyph": "FFFFFF"},
+    {"id": "winxp", "top": "4A97FF", "bottom": "1F55CF", "glyph": "FFFFFF"},
+    {"id": "win7", "top": "62B5F2", "bottom": "1D5DA8", "glyph": "FFFFFF"},
+    {"id": "terminal", "top": "141414", "bottom": "000000", "glyph": "3DFF7A"}
+  ]
+}

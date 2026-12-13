@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home-screen widgets' colors (dark). -->
+<resources>
+    <color name="widget_bg">#FF1C1C1E</color>
+    <color name="widget_label">#FFFFFFFF</color>
+    <color name="widget_label2">#DBEBEBF5</color>
+    <color name="widget_track">#3D787880</color>
+    <color name="widget_accent">#FF409CFF</color>
+    <color name="widget_orange">#FFFF9F0A</color>
+    <color name="widget_green">#FF30D158</color>
+    <!-- The week's icons (`Widgets.week`): the app's status colors, dark (lib/theme/tokens.dart). -->
+    <color name="widget_st_ok">#FF30D158</color>
+    <color name="widget_st_leave">#FFFFD60A</color>
+    <color name="widget_st_core">#FFFF453A</color>
+    <color name="widget_st_deficit">#FFFF9F0A</color>
+    <color name="widget_st_holiday">#FFBF5AF2</color>
+    <color name="widget_st_remote">#FF40C8E0</color>
+    <color name="widget_st_gray">#FF98989D</color>
+</resources>

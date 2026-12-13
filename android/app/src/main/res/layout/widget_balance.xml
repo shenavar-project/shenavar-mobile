@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Small «تراز» (artboard 11): the period's balance, the catch-up a day, the days with problems.
+     The texts are the artboard's, for the widget picker's preview; the provider sets each one. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/period"
+        android:text="تراز مهر"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/vazirmatn_regular"
+        android:textColor="@color/widget_label2"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/balance"
+        android:text="−۴:۳۰"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/vazirmatn_bold"
+        android:textColor="@color/widget_label"
+        android:textDirection="ltr"
+        android:textSize="30sp" />
+
+    <TextView
+        android:id="@+id/catch_up"
+        android:text="روزی ۳۰ دقیقه بیشتر"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/vazirmatn_regular"
+        android:maxLines="2"
+        android:textColor="@color/widget_label2"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/problems"
+        android:text="۴ روز مشکل‌دار"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="@font/vazirmatn_bold"
+        android:textColor="@color/widget_orange"
+        android:textSize="12sp" />
+
+    <!-- This week, Saturday first, as icons (`Widgets.week`). -->
+    <ImageView
+        android:id="@+id/week"
+        android:layout_width="wrap_content"
+        android:layout_height="18dp"
+        android:layout_marginTop="6dp"
+        android:adjustViewBounds="true"
+        android:scaleType="fitStart" />
+</LinearLayout>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home-screen widgets' colors (light): the app's tokens (lib/theme/tokens.dart). -->
+<resources>
+    <color name="widget_bg">#FFFFFFFF</color>
+    <color name="widget_label">#E6000000</color>
+    <color name="widget_label2">#DB3C3C43</color>
+    <color name="widget_track">#29787880</color>
+    <color name="widget_accent">#FF0062CC</color>
+    <color name="widget_orange">#FFC93400</color>
+    <color name="widget_green">#FF248A3D</color>
+    <!-- The week's icons (`Widgets.week`): the app's status colors (lib/theme/tokens.dart). -->
+    <color name="widget_st_ok">#FF34C759</color>
+    <color name="widget_st_leave">#FFFFCC00</color>
+    <color name="widget_st_core">#FFFF3B30</color>
+    <color name="widget_st_deficit">#FFFF9500</color>
+    <color name="widget_st_holiday">#FFAF52DE</color>
+    <color name="widget_st_remote">#FF30B0C7</color>
+    <color name="widget_st_gray">#FF8E8E93</color>
+    <string name="widget_today">امروز</string>
+    <string name="widget_today_wide">امروز، با یادداشت خروج</string>
+    <string name="widget_balance">تراز دوره</string>
+    <string name="widget_today_desc">کارکرد امروز و ساعت رفتن</string>
+    <string name="widget_today_wide_desc">ساعت رفتن، زمان مانده و تراز دوره</string>
+    <string name="widget_balance_desc">تراز دوره و روزهای مشکل‌دار</string>
+    <string name="widget_signed_out">وارد شناور شو</string>
+    <string name="widget_stale">&#x200F;شناور را باز کن تا امروز را ببینی</string>
+    <!-- The chronometer's format: %s is the time left. -->
+    <string name="widget_left">%s مانده</string>
+    <string name="channel_leave">ساعت رفتن</string>
+    <string name="channel_leave_desc">وقتی کسری امروزت صفر می‌شود، و چند دقیقه پیش از آن</string>
+</resources>

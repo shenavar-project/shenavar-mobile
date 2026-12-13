@@ -1,0 +1,371 @@
+# Checks and builds the phone app for Android and iOS. There is no CI on every push: run `make check`
+# locally. Here the checks run first (analyze, every screen's widget test on the real core, the bundle) and
+# nothing is built unless they pass. Never talks to the real Elm-o-Sanat server.
+#
+# - Push a tag `vX.Y.Z` (`make tag`, then `git push origin vX.Y.Z`): builds both, uploads the iOS build to
+#   App Store Connect (TestFlight) when it is signed, and drafts a GitHub release for the tag with the APK,
+#   `android.json` (what installed Android copies read to update) and the unsigned IPA. Review it, then
+#   publish: publishing is what installed copies see. The tag must match pubspec.yaml's version, and
+#   CHANGELOG.md must have its heading.
+# - Run it by hand (Actions → Release → Run workflow): same builds, as workflow artifacts only.
+#
+# The core is the `core/` submodule (shenavar-project/shenavar-core), fetched at the recorded commit by
+# .github/actions/core (with CORE_REPO_SSH_KEY while that repo is private).
+# Android is signed with the desktop's code-signing certificate, the same .pfx as the desktop's
+# WINDOWS_CERTIFICATE (ANDROID_KEYSTORE…); without it the APK carries a throwaway debug key, stays an
+# artifact and is left out of the release (it couldn't update one signed with the real key).
+# iOS is always built unsigned too, with its entitlements (the app group) under an ad-hoc signature: an
+# .ipa people sign and install themselves with a sideloading tool (Sideloadly, AltStore), attached to the
+# release. With the Apple Distribution certificate and the two App Store profiles (IOS_…) it is also built
+# signed, and uploaded when the App Store Connect key (ASC_…) is set.
+# SHENAVAR_DEFAULT_SERVER (the address the login starts with) and SHENAVAR_REPORT_EMAIL (where a
+# problem report goes) are secrets, so the public repo's logs never show them. Every secret: docs/release.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.50.2"
+  NDK_VERSION: "30.0.15729638"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Tag matches pubspec
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          version="$(make -s --no-print-directory version)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match pubspec.yaml's version $version"
+            exit 1
+          fi
+          if ! grep -Eq "^## $version( |$)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no «## $version» heading: rename «نسخه بعد» to the version and date"
+            exit 1
+          fi
+
+  checks:
+    name: Checks (analyze, widget tests, bundle)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: mobile
+      - uses: ./mobile/.github/actions/core
+        with:
+          ssh-key: ${{ secrets.CORE_REPO_SSH_KEY }}
+          path: mobile
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Packages (from pub.dev; the lock names the office's mirror)
+        working-directory: mobile
+        run: |
+          sed -i.bak 's#url: "https://mirrors.tuna.tsinghua.edu.cn/dart-pub/"#url: "https://pub.dev"#' pubspec.lock
+          rm pubspec.lock.bak
+          flutter pub get
+      # MOBILE_ENV is this computer's toolchain paths and mirrors; the runner has its own.
+      - run: make -C mobile MOBILE_ENV= check
+
+  android:
+    name: Android (APK)
+    needs: [version, checks]
+    # Runs once the checks pass and `version` passes (or is skipped, when started by hand).
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    env:
+      SIGNED: ${{ secrets.ANDROID_KEYSTORE != '' }}
+      # Built in (dart-define, option_env!), never printed: secrets are masked in the logs.
+      SHENAVAR_DEFAULT_SERVER: ${{ secrets.SHENAVAR_DEFAULT_SERVER }}
+      SHENAVAR_REPORT_EMAIL: ${{ secrets.SHENAVAR_REPORT_EMAIL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: mobile
+      - uses: ./mobile/.github/actions/core
+        with:
+          ssh-key: ${{ secrets.CORE_REPO_SSH_KEY }}
+          path: mobile
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: NDK (the version android/app/build.gradle.kts names)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "NDK_BIN=$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
+      - name: Release key
+        if: env.SIGNED == 'true'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # The desktop's code-signing .pfx (PKCS12; a .jks works too, keytool and Gradle read both).
+          store=mobile/android/release.keystore
+          echo "$ANDROID_KEYSTORE" | base64 --decode > "$store"
+          list() { keytool -list "$@" -keystore "$store" -storepass:env ANDROID_KEYSTORE_PASSWORD; }
+          if ! list > /dev/null; then
+            echo "::error::ANDROID_KEYSTORE doesn't open with ANDROID_KEYSTORE_PASSWORD"
+            exit 1
+          fi
+          # Without ANDROID_KEY_ALIAS, the keystore's one key (openssl names it 1).
+          alias="$ANDROID_KEY_ALIAS"
+          if [ -z "$alias" ]; then
+            alias="$(list | awk -F', ' '/PrivateKeyEntry/ {print $1}')"
+            if [ "$(printf '%s' "$alias" | grep -c '')" != 1 ]; then
+              echo "::error::the keystore doesn't hold exactly one key: set ANDROID_KEY_ALIAS"
+              exit 1
+            fi
+          fi
+          sha="$(list -v -alias "$alias" | awk '/SHA256:/ {print $2; exit}')"
+          echo "APK signing certificate (SHA-256): \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          # key.properties is a Java properties file: a backslash in a password must be doubled.
+          esc() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
+          {
+            echo "storeFile=release.keystore"
+            echo "storePassword=$(esc "$ANDROID_KEYSTORE_PASSWORD")"
+            echo "keyAlias=$(esc "$alias")"
+            echo "keyPassword=$(esc "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}")"
+          } > mobile/android/key.properties
+      - name: No release key
+        if: env.SIGNED != 'true'
+        run: echo "::warning::ANDROID_KEYSTORE isn't set; the APK is signed with a throwaway debug key and stays out of the release"
+      - name: Packages (from pub.dev; the lock names the office's mirror)
+        working-directory: mobile
+        run: |
+          sed -i.bak 's#url: "https://mirrors.tuna.tsinghua.edu.cn/dart-pub/"#url: "https://pub.dev"#' pubspec.lock
+          rm pubspec.lock.bak
+          flutter pub get
+      - name: Release APK
+        run: make -C mobile MOBILE_ENV= NDK_BIN="$NDK_BIN" android-release
+      - name: Name the APK
+        run: |
+          version="$(make -s --no-print-directory -C mobile version)"
+          suffix=""
+          [ "$SIGNED" = true ] || suffix="_debug-key"
+          mkdir -p out
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk "out/Shenavar_${version}_android${suffix}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shenavar-android
+          path: out/*.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS
+    needs: [version, checks]
+    if: ${{ !failure() && !cancelled() }}
+    # Xcode 26 (macOS 26 image): App Store Connect takes only builds made with the current SDK.
+    runs-on: macos-26
+    env:
+      SIGNED: ${{ secrets.IOS_CERTIFICATE != '' && secrets.IOS_PROFILE_APP != '' && secrets.IOS_PROFILE_WIDGETS != '' }}
+      UPLOAD: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' }}
+      SHENAVAR_DEFAULT_SERVER: ${{ secrets.SHENAVAR_DEFAULT_SERVER }}
+      SHENAVAR_REPORT_EMAIL: ${{ secrets.SHENAVAR_REPORT_EMAIL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: mobile
+      - uses: ./mobile/.github/actions/core
+        with:
+          ssh-key: ${{ secrets.CORE_REPO_SSH_KEY }}
+          path: mobile
+          targets: aarch64-apple-ios
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: xcodebuild -version
+      - name: The core for the phone
+        run: mobile/scripts/core-ios.sh device
+      - name: Packages (from pub.dev; the lock names the office's mirror)
+        working-directory: mobile
+        run: |
+          sed -i.bak 's#url: "https://mirrors.tuna.tsinghua.edu.cn/dart-pub/"#url: "https://pub.dev"#' pubspec.lock
+          rm pubspec.lock.bak
+          flutter pub get
+
+      - name: Unsigned build (for sideloading; attached to the release)
+        working-directory: mobile
+        run: |
+          [ "$SIGNED" = true ] || echo "::warning::IOS_CERTIFICATE and the two IOS_PROFILE_ secrets aren't set; iOS is built unsigned only (for a sideloading tool), not for TestFlight"
+          flutter build ios --release --no-codesign ${SHENAVAR_DEFAULT_SERVER:+--dart-define=SHENAVAR_DEFAULT_SERVER=$SHENAVAR_DEFAULT_SERVER}
+          scripts/check-ios-core.sh build/ios/iphoneos/Runner.app/Runner
+          # No certificate, but the entitlements go in all the same, under an ad-hoc signature: a
+          # sideloading tool (Sideloadly, AltStore) re-signs with what the binaries ask for, and without
+          # the app group the widgets can't read the app's lines (report 1405/09/21: «وارد شناور شو»).
+          app=build/ios/iphoneos/Runner.app
+          for f in "$app"/Frameworks/*.framework "$app"/Frameworks/*.dylib; do
+            if [ -e "$f" ]; then codesign --force --sign - --timestamp=none "$f"; fi
+          done
+          codesign --force --sign - --timestamp=none \
+            --entitlements ios/ShenavarWidgets/ShenavarWidgets.entitlements "$app/PlugIns/ShenavarWidgets.appex"
+          codesign --force --sign - --timestamp=none --entitlements ios/Runner/Runner.entitlements "$app"
+          for b in "$app/PlugIns/ShenavarWidgets.appex" "$app"; do
+            codesign -d --entitlements - "$b" 2>/dev/null | grep -q group.ir.shenavar.shenavar \
+              || { echo "::error::$b has no app group in its signature"; exit 1; }
+          done
+          version="$(make -s --no-print-directory version)"
+          mkdir -p "$GITHUB_WORKSPACE/out" "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Shenavar_${version}_ios_unsigned.ipa" Payload)
+
+      - name: Signing (certificate, profiles, the project's Release builds)
+        if: env.SIGNED == 'true'
+        working-directory: mobile
+        env:
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROFILE_APP: ${{ secrets.IOS_PROFILE_APP }}
+          IOS_PROFILE_WIDGETS: ${{ secrets.IOS_PROFILE_WIDGETS }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          pass="$(uuidgen)"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          echo "$IOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$pass" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/dist.p12"
+
+          # Each profile: installed under its UUID; its name, team and app read from it.
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"
+          done
+          profile() { # <base64 secret> <expected bundle id> → its name
+            local file="$RUNNER_TEMP/$2.mobileprovision" plist="$RUNNER_TEMP/$2.plist"
+            echo "$1" | base64 --decode > "$file"
+            security cms -D -i "$file" > "$plist"
+            local app; app="$(plutil -extract Entitlements.application-identifier raw "$plist")"
+            if [ "${app#*.}" != "$2" ]; then
+              echo "::error::the profile for $2 is for ${app#*.}" >&2
+              return 1
+            fi
+            local uuid; uuid="$(plutil -extract UUID raw "$plist")"
+            cp "$file" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
+            cp "$file" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$uuid.mobileprovision"
+            plutil -extract Name raw "$plist"
+          }
+          app_profile="$(profile "$IOS_PROFILE_APP" ir.shenavar.shenavar)"
+          widgets_profile="$(profile "$IOS_PROFILE_WIDGETS" ir.shenavar.shenavar.ShenavarWidgets)"
+          team="$(plutil -extract TeamIdentifier.0 raw "$RUNNER_TEMP/ir.shenavar.shenavar.plist")"
+
+          ruby -e 'require "xcodeproj"' 2>/dev/null || gem install --user-install --no-document xcodeproj
+          ruby scripts/ios-signing.rb "$team" "$app_profile" "$widgets_profile"
+          TEAM="$team" APP="$app_profile" WIDGETS="$widgets_profile" python3 - <<'PY'
+          import os, plistlib
+          path = "ios/ExportOptions.plist"
+          with open(path, "rb") as f:
+              opts = plistlib.load(f)
+          opts["teamID"] = os.environ["TEAM"]
+          opts["provisioningProfiles"] = {
+              "ir.shenavar.shenavar": os.environ["APP"],
+              "ir.shenavar.shenavar.ShenavarWidgets": os.environ["WIDGETS"],
+          }
+          with open(path, "wb") as f:
+              plistlib.dump(opts, f)
+          PY
+
+      - name: Signed build (.ipa)
+        if: env.SIGNED == 'true'
+        working-directory: mobile
+        run: |
+          flutter build ipa --release --export-options-plist=ios/ExportOptions.plist ${SHENAVAR_DEFAULT_SERVER:+--dart-define=SHENAVAR_DEFAULT_SERVER=$SHENAVAR_DEFAULT_SERVER}
+          scripts/check-ios-core.sh build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Runner
+          version="$(make -s --no-print-directory version)"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp build/ios/ipa/*.ipa "$GITHUB_WORKSPACE/out/Shenavar_${version}_ios.ipa"
+
+      - name: Upload to App Store Connect (TestFlight)
+        if: env.SIGNED == 'true' && env.UPLOAD == 'true' && startsWith(github.ref, 'refs/tags/')
+        working-directory: mobile
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          cp ios/ExportOptions.plist "$RUNNER_TEMP/upload.plist"
+          plutil -replace destination -string upload "$RUNNER_TEMP/upload.plist"
+          xcodebuild -exportArchive -archivePath build/ios/archive/Runner.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/upload.plist" -exportPath "$RUNNER_TEMP/upload" \
+            -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          rm "$key"
+      - name: No upload
+        if: env.SIGNED == 'true' && env.UPLOAD != 'true'
+        run: echo "::warning::The ASC_ secrets aren't set; the .ipa isn't uploaded to App Store Connect (upload it with Transporter)"
+
+      - name: Remove the keychain
+        if: always() && env.SIGNED == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shenavar-ios
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Draft the GitHub release
+    needs: [android, ios]
+    if: ${{ startsWith(github.ref, 'refs/tags/') && !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          pattern: shenavar-*
+          merge-multiple: true
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # The version's section of CHANGELOG.md (Persian, as the app's «تغییرات» shows it).
+          awk -v v="$version" '$0 ~ "^## " v "( |$)" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "---"
+            echo "Android: \`Shenavar_${version}_android.apk\`; install it on the phone (allow installs from this source once). Installed copies update themselves from here once this release is published."
+            echo "iPhone: \`Shenavar_${version}_ios_unsigned.ipa\`; sign and install it with your own Apple ID through Sideloadly or AltStore (they keep the widgets' app group). TestFlight, when it is offered, updates by itself."
+            echo "The app talks to the Elm-o-Sanat server, which answers only on its organization's network; «نسخه نمایشی» works anywhere."
+          } >> notes.md
+          # What a phone can install: the signed APK and the unsigned IPA (a sideloading tool signs it).
+          # Not the debug-key APK (it couldn't update one signed with the real key), not the App Store
+          # IPA (only TestFlight and the App Store install that).
+          files=$(ls built/* | grep -v -e '_debug-key' -e '_ios\.ipa$' || true)
+          # android.json: what installed Android copies read (releases/latest/download/android.json).
+          apk=$(ls built/*_android.apk 2>/dev/null | grep -v '_debug-key' || true)
+          if [ -n "$apk" ]; then
+            name="$(basename "$apk")"
+            python3 -I scripts/update-manifest.py android android.json "$version" "$apk" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$name"
+            files="$files android.json"
+          else
+            echo "::warning::no signed APK: no android.json, installed Android copies won't see this release"
+          fi
+          [ -n "$files" ] || echo "::warning::nothing to attach; the release has only its notes"
+          gh release create "$GITHUB_REF_NAME" --draft --title "Shenavar mobile $version" --notes-file notes.md $files
