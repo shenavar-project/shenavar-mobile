@@ -1,7 +1,7 @@
 name: shenavar
 description: شناور برای موبایل، همراه سامانه حضور و غیاب.
 publish_to: "none"
-version: 0.1.0+1
+version: 1.0.0+2
 
 # A native app: AOT-compiled Dart drawn by Flutter's own engine, with the iOS (Cupertino) widgets on
 # both iPhone and Android. No WebView, no HTML, nothing of the desktop's Tauri window.

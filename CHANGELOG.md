@@ -6,7 +6,7 @@ user-visible change under "## نسخه بعد" as you go; on release rename it t
 The desktop's CHANGELOG.md is the desktop's: phone changes go here.
 -->
 
-## نسخه بعد
+## 1.0.0 — 1405/09/23
 
 ### تازه‌ها
 - صفحه‌ها با انگشت جابه‌جا می‌شوند: صفحه را به راست بکش تا تب بعدی بیاید (از «تقویم» به «تراز»)، به چپ تا تب قبلی. صفحه همراه انگشتت می‌آید.

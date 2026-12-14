@@ -6,5 +6,5 @@
 /// on release, and rename CHANGELOG.md's «نسخه بعد» to this version and the date.
 library;
 
-const appVersion = '0.1.0';
-const appBuild = 1;
+const appVersion = '1.0.0';
+const appBuild = 2;
