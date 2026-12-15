@@ -1,10 +1,15 @@
-/// The Android updater (docs/release.md, «Updates on Android»): `android.json` attached to this repo's
-/// latest published release, read without a token (the repo is public). The release workflow puts it
-/// into the draft; publishing the draft is the gate. Only release builds check (or one built with
-/// `--dart-define=SHENAVAR_UPDATES=on`, to try it); no iPhone build does (TestFlight and the App Store
-/// update those). The APK goes into the app's folder (`updates/`), its SHA-256 is checked, and
-/// Android's installer takes it from there; Android also refuses an APK not signed with the installed
-/// app's key. Nothing installs without the user's press.
+/// The updater (docs/release.md, «Updates»): `android.json` attached to this repo's latest published
+/// release, read without a token (the repo is public). The release workflow puts it into the draft;
+/// publishing the draft is the gate. Only release builds check (or one built with
+/// `--dart-define=SHENAVAR_UPDATES=on`, to try it).
+///
+/// On Android the APK goes into the app's folder (`updates/`), its SHA-256 is checked, and Android's
+/// installer takes it from there; Android also refuses an APK not signed with the installed app's key.
+/// Nothing installs without the user's press.
+///
+/// On iPhone only a sideloaded copy (Sideloadly, AltStore: it carries a provisioning profile) checks,
+/// and only to say a version came: it opens the release page, where the `.ipa` is, to be installed the
+/// way this one was (asked 1405/09/24). App Store and TestFlight copies are updated by Apple.
 library;
 
 import 'dart:async';
@@ -17,6 +22,9 @@ import 'package:flutter/services.dart';
 import '../version.dart';
 
 const _feed = 'https://github.com/shenavar-project/shenavar-mobile/releases/latest/download/android.json';
+
+/// The latest published release's page: an iPhone's update is the `.ipa` there.
+const releasePage = 'https://github.com/shenavar-project/shenavar-mobile/releases/latest';
 const _tryIt = String.fromEnvironment('SHENAVAR_UPDATES') == 'on';
 
 /// A newer version, as `android.json` names it.
@@ -42,7 +50,7 @@ class AppUpdate {
   /// The version's CHANGELOG section (`### group`, `- item`).
   final String notes;
 
-  /// The APK's download address on the release (GitHub redirects it to its file host).
+  /// The APK's download address on the release (GitHub redirects it to its file host). Android only.
   final String url;
   final String sha256;
   final int size;
@@ -63,18 +71,27 @@ bool newer(String a, String b) {
 enum UpdateStage { idle, checking, downloading, installing }
 
 class Updater extends ChangeNotifier {
-  Updater({bool? release, bool? android})
+  Updater({bool? release, bool? android, bool? ios, this._sideloaded})
     : _release = release ?? (kReleaseMode || _tryIt),
-      _android = android ?? Platform.isAndroid;
+      _android = android ?? Platform.isAndroid,
+      _ios = ios ?? Platform.isIOS;
 
   static const _platform = MethodChannel('shenavar/platform');
   static const every = Duration(hours: 6);
 
   final bool _release;
   final bool _android;
+  final bool _ios;
 
-  /// This build checks: an Android release build (a debug build on the emulator stays quiet).
-  bool get enabled => _android && _release;
+  /// iPhone: this copy was sideloaded (asked once, at the first check; null until then).
+  bool? _sideloaded;
+
+  /// This build checks: an Android release build (a debug build on the emulator stays quiet), or a
+  /// sideloaded iPhone release build. False on an iPhone until the platform has answered.
+  bool get enabled => _release && (_android || (_ios && _sideloaded == true));
+
+  /// An iPhone's notice: the version is said and its release page opened; nothing is downloaded.
+  bool get pageOnly => !_android;
 
   AppUpdate? found;
 
@@ -91,6 +108,14 @@ class Updater extends ChangeNotifier {
 
   /// Asks the latest release, at most every 6 hours unless `force` (Settings' «بررسی به‌روزرسانی»).
   Future<void> check({bool force = false}) async {
+    if (_release && _ios && _sideloaded == null) {
+      try {
+        _sideloaded = await _platform.invokeMethod<bool>('sideloaded') ?? false;
+      } catch (_) {
+        _sideloaded = false;
+      }
+      notifyListeners();
+    }
     if (!enabled || stage != UpdateStage.idle) return;
     final last = _checked;
     if (!force && last != null && DateTime.now().difference(last) < every) return;
@@ -116,7 +141,7 @@ class Updater extends ChangeNotifier {
       }
       final u = AppUpdate.fromJson(jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>);
       _checked = DateTime.now();
-      if (u.version.isNotEmpty && u.url.isNotEmpty && newer(u.version, appVersion)) {
+      if (u.version.isNotEmpty && (u.url.isNotEmpty || pageOnly) && newer(u.version, appVersion)) {
         found = u;
         upToDate = false;
       } else {
@@ -130,6 +155,17 @@ class Updater extends ChangeNotifier {
       stage = UpdateStage.idle;
       notifyListeners();
     }
+  }
+
+  /// iPhone: the release page in the browser, where the version's `.ipa` is.
+  Future<void> openPage() async {
+    error = null;
+    var ok = false;
+    try {
+      ok = await _platform.invokeMethod<bool>('open_url', {'url': releasePage}) ?? false;
+    } catch (_) {}
+    if (!ok) error = 'صفحه‌ی انتشار باز نشد. در مرورگر برو به github.com/shenavar-project/shenavar-mobile/releases.';
+    notifyListeners();
   }
 
   /// Downloads the version found into `dir/updates/`, then hands it to Android's installer.

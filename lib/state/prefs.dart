@@ -121,6 +121,11 @@ class Prefs extends ChangeNotifier {
   String? get seenVersion => _data['seen_version'] as String?;
   set seenVersion(String? v) => _put('seen_version', v);
 
+  /// The newer version already announced (`Updater.found`): it is offered once by itself, then waits
+  /// on Today, in Settings and in «درباره».
+  String? get updateTold => _data['update_told'] as String?;
+  set updateTold(String? v) => _put('update_told', v);
+
   /// «آیکون برنامه» (`theme/app_icons.dart`'s `iconChoices`): `default`, a skin's id, or `skin` («هم‌رنگ
   /// سبک», the skin's icon, following it). Before 1405/09/21 a switch, `icon_follows_skin`: on is `skin`.
   String get appIcon => (_data['app_icon'] as String?) ?? (_data['icon_follows_skin'] == true ? 'skin' : 'default');

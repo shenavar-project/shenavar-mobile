@@ -40,6 +40,9 @@ import WidgetKit
 /// - `schedule`: the leave-time reminders, replacing the last ones;
 /// - `notify_permission`: asks to notify; true if allowed;
 /// - `share_report`: the problem report's zip in the share sheet, with its subject and body;
+/// - `sideloaded`: this copy was installed by sideloading (Sideloadly, AltStore): it carries a
+///   provisioning profile, which App Store and TestFlight copies don't; only those hear of a new version;
+/// - `open_url`: this app's release page in the browser (no other address);
 /// - from here to Dart, `shake`: the phone was shaken while the app was in front («گزارش مشکل»).
 ///
 /// The Home Screen quick actions (`publishShortcuts`) are set by the app itself, so no other app can
@@ -108,6 +111,19 @@ final class ShenavarPlatform: NSObject, FlutterPlugin, FlutterSceneLifeCycleDele
       }
     case "notify_permission":
       UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { ok, _ in
+        DispatchQueue.main.async { result(ok) }
+      }
+    // The update notice: a sideloaded copy hears of a new version and opens its release page.
+    case "sideloaded":
+      result(Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil)
+    case "open_url":
+      let link = (call.arguments as? [String: Any])?["url"] as? String ?? ""
+      guard link.hasPrefix("https://github.com/shenavar-project/shenavar-mobile/"), let url = URL(string: link)
+      else {
+        result(false)
+        return
+      }
+      UIApplication.shared.open(url, options: [:]) { ok in
         DispatchQueue.main.async { result(ok) }
       }
     default:

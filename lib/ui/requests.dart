@@ -12,6 +12,7 @@ import '../data/models.dart';
 import '../state/store.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import 'art.dart';
 import 'profile.dart';
 import 'request_form.dart';
 import 'send.dart';
@@ -186,7 +187,10 @@ class RequestsPage extends StatelessWidget {
               section('در انتظار تأیید', Approval.pending, foot: 'برای ویرایش یا پس گرفتن، روی درخواست بزن.'),
               section('ردشده', Approval.rejected),
               section('تأییدشده', Approval.approved),
-              if (rows.isEmpty) const Foot('در این دوره درخواستی نیست. با «+» یکی بساز.'),
+              if (rows.isEmpty)
+                const Column(
+                  children: [SizedBox(height: 12), EmptyTrayArt(), Foot('در این دوره درخواستی نیست. با «+» یکی بساز.')],
+                ),
             ],
     );
   }

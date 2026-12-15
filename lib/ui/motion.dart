@@ -1,6 +1,6 @@
 /// Small pieces of motion the sheets and buttons share: a breathing pulse while something
-/// works, a pop when it lands, a shake when it fails, a figure that counts to its new value and
-/// a sheen running along a bar. Each one keeps still under reduced motion (the system's
+/// works, a pop when it lands, a burst when everything arrived, a shake when it fails, a figure
+/// that counts to its new value and a sheen running along a bar. Each one keeps still under reduced motion (the system's
 /// «کاهش حرکت»): the end state shows at once.
 library;
 
@@ -120,6 +120,75 @@ class CountTo extends StatelessWidget {
       builder: (context, v, _) => Text(text(v.round()), style: style),
     );
   }
+}
+
+/// A ring of small dots flying out of [child] once, when [on] turns true (every request arrived).
+class Burst extends StatefulWidget {
+  const Burst({super.key, required this.on, required this.color, required this.child});
+  final bool on;
+  final Color color;
+  final Widget child;
+  @override
+  State<Burst> createState() => _BurstState();
+}
+
+class _BurstState extends State<Burst> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 720));
+
+  @override
+  void didUpdateWidget(Burst old) {
+    super.didUpdateWidget(old);
+    if (widget.on && !old.on && !_still(context)) _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    alignment: Alignment.center,
+    children: [
+      widget.child,
+      Positioned.fill(
+        child: IgnorePointer(
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (context, _) => CustomPaint(painter: _BurstPainter(_c.value, widget.color)),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _BurstPainter extends CustomPainter {
+  _BurstPainter(this.v, this.color);
+  final double v;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (v <= 0 || v >= 1) return;
+    final c = size.center(Offset.zero);
+    final out = Curves.easeOutCubic.transform(v);
+    final from = size.shortestSide / 2;
+    for (var i = 0; i < 10; i++) {
+      final a = 2 * math.pi * i / 10 + (i.isOdd ? .2 : 0);
+      final d = from + out * (i.isOdd ? 16 : 24);
+      canvas.drawCircle(
+        c + Offset(math.cos(a) * d, math.sin(a) * d),
+        (i.isOdd ? 2.2 : 3) * (1 - v * .7),
+        Paint()..color = color.withValues(alpha: 1 - v),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BurstPainter o) => o.v != v || o.color != color;
 }
 
 /// A light band running along [child] (a progress bar) while [on].

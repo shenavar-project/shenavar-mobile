@@ -97,7 +97,7 @@ class _TodayPageState extends State<TodayPage> {
         line(
           '🆕',
           'نسخه ${fa(update.version)} آمده',
-          'تازه‌هایش را ببین و نصبش کن',
+          s.updater.pageOnly ? 'تازه‌هایش را ببین؛ فایلش در صفحه‌ی انتشار است' : 'تازه‌هایش را ببین و نصبش کن',
           tint: t.accent,
           onTap: () => openUpdate(context),
         ),
@@ -717,7 +717,9 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     _c.forward();
-    Future<void>.delayed(Duration(milliseconds: widget.action == null ? 2600 : 5000), _leave);
+    // Long enough to read: a line that says why (ثبت سریع's skipped days) stays longer than «ذخیره شد».
+    final read = (1600 + widget.text.length * 55).clamp(2600, 9000);
+    Future<void>.delayed(Duration(milliseconds: widget.action == null ? read : math.max(read, 5000)), _leave);
   }
 
   Future<void> _leave() async {
@@ -748,49 +750,53 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
           opacity: _c.value,
           child: Transform.translate(offset: Offset(0, (a.value - 1) * 40), child: child),
         ),
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Glass(
-            radius: 24,
-            padding: widget.action == null
-                ? const EdgeInsets.symmetric(horizontal: 18, vertical: 12)
-                : const EdgeInsetsDirectional.fromSTEB(18, 6, 6, 6),
-            child: widget.action == null
-                ? Text(
-                    widget.text,
-                    textAlign: TextAlign.center,
-                    style: Type.body(t, size: 15, w: FontWeight.w600),
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: Text(widget.text, style: Type.body(t, size: 15, w: FontWeight.w600)),
-                      ),
-                      Pressable(
-                        semantics: widget.action,
-                        scale: .94,
-                        onTap: () {
-                          if (_gone) return;
-                          HapticFeedback.selectionClick();
-                          widget.onAction?.call();
-                          _leave();
-                        },
-                        builder: (context, p) => Container(
-                          height: 36,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: Color.lerp(t.fill, t.tint.withValues(alpha: .25), .5 + p * .5),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: Text(
-                            widget.action!,
-                            style: Type.body(t, size: 15, w: FontWeight.w700, c: t.tint),
+        child: GestureDetector(
+          // A tap puts it away sooner.
+          onTap: widget.action == null ? _leave : null,
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Glass(
+              radius: 24,
+              padding: widget.action == null
+                  ? const EdgeInsets.symmetric(horizontal: 18, vertical: 12)
+                  : const EdgeInsetsDirectional.fromSTEB(18, 6, 6, 6),
+              child: widget.action == null
+                  ? Text(
+                      widget.text,
+                      textAlign: TextAlign.center,
+                      style: Type.body(t, size: 15, w: FontWeight.w600),
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: Text(widget.text, style: Type.body(t, size: 15, w: FontWeight.w600)),
+                        ),
+                        Pressable(
+                          semantics: widget.action,
+                          scale: .94,
+                          onTap: () {
+                            if (_gone) return;
+                            HapticFeedback.selectionClick();
+                            widget.onAction?.call();
+                            _leave();
+                          },
+                          builder: (context, p) => Container(
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Color.lerp(t.fill, t.tint.withValues(alpha: .25), .5 + p * .5),
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Text(
+                              widget.action!,
+                              style: Type.body(t, size: 15, w: FontWeight.w700, c: t.tint),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+            ),
           ),
         ),
       ),

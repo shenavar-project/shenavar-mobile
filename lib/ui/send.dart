@@ -377,33 +377,37 @@ class _SendSheetState extends State<_SendSheet> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Breathes while the requests go; pops a check when they all arrived.
-            Pulse(
-              on: _phase == _Phase.sending,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 360),
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: serverTone, borderRadius: BorderRadius.circular(10)),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 260),
-                  transitionBuilder: (child, a) => ScaleTransition(
-                    scale: a,
-                    child: FadeTransition(opacity: a, child: child),
+            // Breathes while the requests go; pops a check and a burst of dots when they all arrived.
+            Burst(
+              on: arrived,
+              color: serverTone,
+              child: Pulse(
+                on: _phase == _Phase.sending,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 360),
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(color: serverTone, borderRadius: BorderRadius.circular(10)),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    transitionBuilder: (child, a) => ScaleTransition(
+                      scale: a,
+                      child: FadeTransition(opacity: a, child: child),
+                    ),
+                    child: arrived
+                        ? const PopIn(
+                            key: ValueKey('arrived'),
+                            child: Icon(CupertinoIcons.checkmark_alt, size: 22, color: Color(0xCC000000)),
+                          )
+                        : Icon(
+                            key: ValueKey('$_phase$demo'),
+                            _phase == _Phase.offline
+                                ? CupertinoIcons.wifi_slash
+                                : (demo ? CupertinoIcons.device_phone_portrait : CupertinoIcons.tray_2),
+                            size: 20,
+                            color: const Color(0xCC000000),
+                          ),
                   ),
-                  child: arrived
-                      ? const PopIn(
-                          key: ValueKey('arrived'),
-                          child: Icon(CupertinoIcons.checkmark_alt, size: 22, color: Color(0xCC000000)),
-                        )
-                      : Icon(
-                          key: ValueKey('$_phase$demo'),
-                          _phase == _Phase.offline
-                              ? CupertinoIcons.wifi_slash
-                              : (demo ? CupertinoIcons.device_phone_portrait : CupertinoIcons.tray_2),
-                          size: 20,
-                          color: const Color(0xCC000000),
-                        ),
                 ),
               ),
             ),

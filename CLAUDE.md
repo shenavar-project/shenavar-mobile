@@ -239,13 +239,18 @@ docs/release.md         the secrets, Apple's and Android's one-time setup, each 
   `SHENAVAR_DEFAULT_SERVER` from the environment (`DEFINES` in the Makefile; the workflow's secret).
   Nothing on iOS has been built yet: its first run is the test.
 
-Updates (asked 1405/09/18, "Create a release updater for android too, but the iphone doesn't will work"): Android only.
+Updates (asked 1405/09/18, "Create a release updater for android too, but the iphone doesn't will work").
 `lib/data/update.dart` reads `android.json` from this repo's latest published release
 (`releases/latest/download/android.json`, no token: the repo is public; 1405/09/22), in release builds only, at
 start and on return (at most every 6 hours); a 404 (nothing published yet) is "nothing newer". `lib/ui/update.dart`
-is Today's line, «درباره»'s row and the sheet; MainActivity's `install_apk` checks the SHA-256 and hands the APK to
-Android's installer. Nothing installs without the user's press. The release workflow writes `android.json` into the
-draft (`scripts/update-manifest.py`), so publishing the draft is the gate (docs/release.md, «Updates on Android»).
+is Today's line, «درباره»'s row (and the top of Settings while one waits) and the sheet; a version found is offered
+once by itself (asked 1405/09/24: "notify user"): a toast with «ببین» after the opening (`Shell._update`, prefs
+`update_told`). Android: MainActivity's `install_apk` checks the SHA-256 and hands the APK to Android's installer;
+nothing installs without the user's press. iPhone (asked 1405/09/24, a notice only): only a sideloaded copy checks
+(it carries an `embedded.mobileprovision`, which App Store and TestFlight copies don't; the channel's `sideloaded`),
+and its sheet's «صفحه‌ی دانلود» opens the latest release's page (`open_url`, this repo's address only), where the
+`.ipa` is, to be installed again with Sideloadly or AltStore. The release workflow writes `android.json` into the
+draft (`scripts/update-manifest.py`), so publishing the draft is the gate (docs/release.md, «Updates»).
 
 Commit or push only when the user asks. The remote is `git@github.com:shenavar-project/shenavar-mobile.git` (the desktop's
 is `shenavar-project/shenavar-desktop`, the core's `shenavar-project/shenavar-core`). The release workflow still waits for its secrets

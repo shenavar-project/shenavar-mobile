@@ -1,5 +1,6 @@
-/// The update found by `Updater` (Android only): a line on Today, a row in «درباره», and a sheet with
-/// the version's changes, «دانلود و نصب», the download's bar, then Android's own install prompt.
+/// The update found by `Updater`: a line on Today, a row in «درباره», and a sheet with the version's
+/// changes. On Android: «دانلود و نصب», the download's bar, then Android's own install prompt. On a
+/// sideloaded iPhone: «صفحه‌ی دانلود», the release page with the `.ipa`, installed as this one was.
 library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -58,7 +59,9 @@ class _UpdateSheet extends StatelessWidget {
         if (u == null) return const SizedBox.shrink();
         final stage = updater.stage;
         final busy = updater.busy;
+        final page = updater.pageOnly;
         final label = switch (stage) {
+          _ when page => 'صفحه‌ی دانلود',
           UpdateStage.downloading => 'در حال دانلود…',
           UpdateStage.installing => 'در حال باز کردن نصب‌کننده…',
           _ => 'دانلود و نصب',
@@ -73,7 +76,11 @@ class _UpdateSheet extends StatelessWidget {
                 ? null
                 : () async {
                     HapticFeedback.mediumImpact();
-                    await updater.install((await Store.appDir()).path);
+                    if (page) {
+                      await updater.openPage();
+                    } else {
+                      await updater.install((await Store.appDir()).path);
+                    }
                   },
           ),
           children: [
@@ -94,7 +101,10 @@ class _UpdateSheet extends StatelessWidget {
                   Text('نسخه ${fa(u.version)} آمده', style: Type.body(t, size: 22, w: FontWeight.w800)),
                   const SizedBox(height: 4),
                   Text(
-                    'نسخه ${fa(appVersion)} را داری. اندروید قبل از نصب می‌پرسد و امضای نسخه را هم بررسی می‌کند.',
+                    page
+                        ? 'نسخه ${fa(appVersion)} را داری. فایل ipa این نسخه در صفحه‌ی انتشارش است؛ '
+                              'مثل بار قبل با Sideloadly یا AltStore نصبش کن.'
+                        : 'نسخه ${fa(appVersion)} را داری. اندروید قبل از نصب می‌پرسد و امضای نسخه را هم بررسی می‌کند.',
                     textAlign: TextAlign.center,
                     style: Type.note(t),
                   ),
@@ -136,7 +146,7 @@ class _UpdateSheet extends StatelessWidget {
               curve: Curves.easeOutCubic,
               child: busy ? _Progress(updater: updater) : const SizedBox(width: double.infinity),
             ),
-            if (!busy && updater.error == null)
+            if (!busy && updater.error == null && !page)
               Text(
                 'بار اول، اندروید می‌پرسد شناور اجازه‌ی نصب دارد یا نه: اجازه بده، برگرد و دوباره «دانلود و نصب» را بزن.',
                 style: Type.note(t),
@@ -202,8 +212,8 @@ class _Progress extends StatelessWidget {
   }
 }
 
-/// «درباره»'s row: the state, a tap checks now (or opens the version found). Android builds with
-/// the token only; elsewhere nothing.
+/// «درباره»'s row: the state, a tap checks now (or opens the version found). Builds that check only
+/// (Android's release builds, a sideloaded iPhone's); elsewhere nothing.
 class UpdateRow extends StatelessWidget {
   const UpdateRow({super.key});
 
@@ -211,10 +221,11 @@ class UpdateRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final updater = AppScope.of(context).updater;
-    if (!updater.enabled) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: updater,
       builder: (context, _) {
+        // An iPhone knows whether it was sideloaded only after the first check asked.
+        if (!updater.enabled) return const SizedBox.shrink();
         final found = updater.found;
         final (String text, Color color) = switch (updater) {
           _ when found != null => ('نسخه ${fa(found.version)} آمده', t.accent),

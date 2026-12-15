@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shenavar/app.dart';
 import 'package:shenavar/data/core.dart' show ApiError;
 import 'package:shenavar/data/models.dart';
+import 'package:shenavar/data/update.dart';
+import 'package:shenavar/ui/art.dart';
 import 'package:shenavar/state/prefs.dart';
 import 'package:shenavar/state/store.dart';
 import 'package:shenavar/ui/brand.dart';
@@ -82,6 +84,7 @@ Future<Store> _boot(
   Brightness b, {
   String persona = 'leaves',
   List<Exp> experiments = const [],
+  Updater? updater,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -91,7 +94,7 @@ Future<Store> _boot(
   for (final e in experiments) {
     Prefs.instance.set(e, true);
   }
-  final store = Store()..booting = false;
+  final store = Store(updater: updater)..booting = false;
   await tester.runAsync(() => store.signInDemo(persona));
   await tester.pumpWidget(
     RepaintBoundary(
@@ -387,6 +390,76 @@ void main() {
       await tester.binding.handlePopRoute();
       await _settle(tester);
       expect(store.tab.value, 0);
+    });
+
+    // Pull to refresh (asked 1405/09/24: "add a reload and sync option when I move my finger from top
+    // to bottom"): the control sat under the top inset's spacer, which kept the pull from reaching it.
+    _test('pull down syncs · $mode', (tester) async {
+      final store = await _boot(tester, b);
+      var synced = false;
+      void watch() => synced |= store.syncing;
+      store.addListener(watch);
+      final scroll = find.byType(Scrollable).first;
+      final at = tester.getCenter(scroll);
+      final g = await tester.startGesture(at);
+      for (var i = 0; i < 20; i++) {
+        await g.moveBy(const Offset(0, 20));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // The mark shows while the finger still holds the page down (its ring drawn, its hands turning).
+      expect(find.byType(PullMark), findsOneWidget);
+      await g.up();
+      await tester.pump();
+      for (var i = 0; i < 40 && (store.syncing || !synced); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await _settle(tester);
+      store.removeListener(watch);
+      expect(synced, isTrue);
+      expect(store.syncing, isFalse);
+    });
+
+    // A newer version (asked 1405/09/24: "if there's update available, notify user"): offered once by
+    // itself, «ببین» opens its sheet; then it waits at the top of Settings.
+    _test('a new version is offered once · $mode', (tester) async {
+      final updater = _Offered();
+      await _boot(tester, b, updater: updater);
+      updater.offer();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('ببین'), findsOneWidget);
+      expect(find.textContaining('۹.۹.۹'), findsWidgets);
+      await tester.tap(find.text('ببین'));
+      await _settle(tester);
+      expect(find.text('نسخه‌ی تازه'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 6));
+      // Found again (the next check): not offered again.
+      updater.offer();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('ببین'), findsNothing);
+    });
+
+    // A sideloaded iPhone hears of it too (asked 1405/09/24), and its sheet leads to the release page,
+    // not Android's download and installer.
+    _test('an iPhone is told where the new version is · $mode', (tester) async {
+      final updater = _Offered(iphone: true);
+      await _boot(tester, b, updater: updater);
+      updater.offer();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('ببین'), findsOneWidget);
+      await tester.tap(find.text('ببین'));
+      await _settle(tester);
+      expect(find.text('صفحه‌ی دانلود'), findsOneWidget);
+      expect(find.textContaining('Sideloadly'), findsOneWidget);
+      expect(find.text('دانلود و نصب'), findsNothing);
+      expect(find.textContaining('اندروید'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 10));
     });
 
     _test('a line waits for the opening · $mode', (tester) async {
@@ -704,3 +777,22 @@ void main() {
 
 /// A switch by its label (a row merges its semantics, so the switch has none of its own).
 Finder _toggle(String label) => find.byWidgetPredicate((w) => w is Toggle && w.label == label);
+
+/// An updater that never asks the network and finds 9.9.9 when told.
+class _Offered extends Updater {
+  _Offered({bool iphone = false}) : super(release: true, android: !iphone, ios: iphone, sideloaded: iphone);
+
+  @override
+  Future<void> check({bool force = false}) async {}
+
+  void offer() {
+    found = const AppUpdate(
+      version: '9.9.9',
+      notes: '### تازه‌ها\n- یک',
+      url: 'https://example.invalid/a.apk',
+      sha256: '',
+      size: 0,
+    );
+    notifyListeners();
+  }
+}

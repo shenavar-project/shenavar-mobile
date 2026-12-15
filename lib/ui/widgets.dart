@@ -13,6 +13,7 @@ import '../state/store.dart';
 import '../theme/glass.dart';
 import '../theme/skins.dart';
 import '../theme/tokens.dart';
+import 'art.dart' show pullIndicator;
 
 /// `.grp`: an inset group, 26 pt corners, hairlines between rows starting at the reading edge.
 class Group extends StatelessWidget {
@@ -329,21 +330,53 @@ class Toggle extends StatelessWidget {
 }
 
 /// Children that come in one after another, rising a little, the first time they are shown.
-class Entrance extends StatelessWidget {
+/// Under an [EntranceGate] that holds, they are simply there.
+class Entrance extends StatefulWidget {
   const Entrance({super.key, required this.index, required this.child});
   final int index;
   final Widget child;
+
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: 0, end: 1),
-    duration: Duration(milliseconds: 420 + index * 70),
-    curve: Interval(math.min(.6, index * .1), 1, curve: Curves.easeOutCubic),
-    builder: (context, v, child) => Opacity(
-      opacity: v,
-      child: Transform.translate(offset: Offset(0, (1 - v) * 18), child: child),
-    ),
-    child: child,
-  );
+  State<Entrance> createState() => _EntranceState();
+}
+
+class _EntranceState extends State<Entrance> {
+  /// Read once, when first built: a gate that opens later doesn't replay what is already shown.
+  late final bool _still = EntranceGate.holds(context);
+
+  @override
+  Widget build(BuildContext context) => _still
+      ? widget.child
+      : TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: Duration(milliseconds: 420 + widget.index * 70),
+          curve: Interval(math.min(.6, widget.index * .1), 1, curve: Curves.easeOutCubic),
+          builder: (context, v, child) => Opacity(
+            opacity: v,
+            child: Transform.translate(offset: Offset(0, (1 - v) * 18), child: child),
+          ),
+          child: widget.child,
+        );
+}
+
+/// Whether the [Entrance]s made under it now show at once. The shell holds it for the frame a tab
+/// is first built by a switch or a swipe: the switch is that page's motion, and its content fading
+/// up from nothing under the tab dissolving away made the screen go dark for a moment (report
+/// 1405/09/24: "sometimes it goes black when I change screen"). An entrance made later (data
+/// arriving, a row scrolled into view) still rises.
+class EntranceGate extends InheritedWidget {
+  const EntranceGate({super.key, required this.hold, required super.child});
+  final EntranceHold hold;
+
+  static bool holds(BuildContext context) => context.getInheritedWidgetOfExactType<EntranceGate>()?.hold.still ?? false;
+
+  @override
+  bool updateShouldNotify(EntranceGate old) => false;
+}
+
+/// The gate's state, changed in place by the shell (no rebuild: entrances read it once).
+class EntranceHold {
+  bool still = false;
 }
 
 /// The large title block (`.hd`): the title and up to two lines under it.
@@ -445,8 +478,18 @@ class _TabPageState extends State<TabPage> {
             controller: _scroll,
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
-              SliverToBoxAdapter(child: SizedBox(height: top + 52)),
-              if (widget.refresh) CupertinoSliverRefreshControl(onRefresh: () => store.refresh()),
+              // The room under the floating top row, pinned (and empty): a pinned header hands the
+              // pull on to the refresh control after it, which a plain box doesn't (it sat there
+              // unseen until 1405/09/24). The content still scrolls under it, as before.
+              SliverPersistentHeader(pinned: true, delegate: _Inset(top + 52)),
+              if (widget.refresh)
+                CupertinoSliverRefreshControl(
+                  builder: pullIndicator,
+                  onRefresh: () {
+                    HapticFeedback.mediumImpact();
+                    return store.refresh();
+                  },
+                ),
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(16, 0, 16, bottom + 120),
                 sliver: SliverList.list(
@@ -518,6 +561,23 @@ class _TabPageState extends State<TabPage> {
       ),
     );
   }
+}
+
+/// [TabPage]'s empty room under the top row: nothing drawn, nothing hit.
+class _Inset extends SliverPersistentHeaderDelegate {
+  const _Inset(this.extent);
+  final double extent;
+
+  @override
+  double get minExtent => extent;
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => const SizedBox.expand();
+
+  @override
+  bool shouldRebuild(_Inset old) => old.extent != extent;
 }
 
 /// A sheet's frame (`.sheet`): the glass close button, the centered title, then the content.

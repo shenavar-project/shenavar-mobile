@@ -8,6 +8,7 @@ import '../data/models.dart';
 import '../state/store.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import 'art.dart';
 import 'day_panel.dart';
 import 'quick.dart';
 import 'request_form.dart';
@@ -49,8 +50,11 @@ class _ProblemsPageState extends State<ProblemsPage> {
             ? null
             : () async {
                 setState(() => _quick = true);
-                await runQuickFill(context, tp);
-                if (mounted) setState(() => _quick = false);
+                try {
+                  await runQuickFill(context, tp);
+                } finally {
+                  if (mounted) setState(() => _quick = false);
+                }
               },
       ),
       headerLines: [
@@ -114,14 +118,8 @@ class _Empty extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 40),
       child: Column(
         children: [
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            duration: const Duration(milliseconds: 900),
-            curve: Curves.elasticOut,
-            builder: (context, v, child) => Transform.scale(scale: v, child: child),
-            child: Icon(CupertinoIcons.checkmark_seal_fill, size: 64, color: t.green),
-          ),
-          const SizedBox(height: 12),
+          const AllClearArt(),
+          const SizedBox(height: 8),
           Text('همه چیز مرتب است', style: Type.body(t, size: 20, w: FontWeight.w700)),
           Text('روزی ناقص یا درخواست ردشده‌ای در این دوره نیست.', style: Type.sub(t)),
         ],
@@ -448,11 +446,7 @@ class _Action extends StatelessWidget {
             shape: BoxShape.circle,
             color: Color.lerp(t.fill, t.label.withValues(alpha: .2), p * .4),
           ),
-          child: Icon(
-            label == 'نمایش روز' ? CupertinoIcons.chevron_left : CupertinoIcons.add,
-            size: 18,
-            color: t.tint,
-          ),
+          child: Icon(label == 'نمایش روز' ? CupertinoIcons.chevron_left : CupertinoIcons.add, size: 18, color: t.tint),
         ),
       );
     }

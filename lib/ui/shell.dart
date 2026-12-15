@@ -6,17 +6,20 @@
 /// every piece of glass shares one capture of the backdrop (a [BackdropGroup] here); a tab not shown
 /// is [Offstage] (not laid out, not painted, its animations stopped); switching never fades the tab
 /// that comes in (glass inside a fading layer can't see behind it): it is drawn at once under the
-/// one going out, which dissolves away over it.
+/// one going out, which dissolves away over it. A tab built for the switch shows its content at once
+/// too ([EntranceGate]), and the skin's ground, not black, lies under every tab.
 library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../core/fa.dart';
 import '../core/frames.dart';
 import '../state/prefs.dart';
 import '../state/store.dart';
 import '../theme/glass.dart';
+import '../theme/skins.dart' show Backdrop;
 import '../theme/tokens.dart';
 import 'balance.dart';
 import 'calendar.dart';
@@ -25,7 +28,8 @@ import 'requests.dart';
 import 'today.dart';
 import 'changes.dart' show showWhatsNew;
 import 'send.dart' show SendQueue;
-import 'widgets.dart' show TabPage, swipeStep;
+import 'update.dart' show openUpdate;
+import 'widgets.dart' show EntranceGate, EntranceHold, TabPage, swipeStep;
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -45,6 +49,9 @@ const tabToday = 0, tabCalendar = 1, tabBalance = 2, tabProblems = 3, tabRequest
 
 class _ShellState extends State<Shell> with TickerProviderStateMixin {
   final _built = <int>{tabToday};
+
+  /// Each tab's [EntranceGate]: held for the frame it is first built by a switch or a swipe.
+  final _holds = <int, EntranceHold>{};
   Store? _store;
   int _shown = tabToday;
   int? _leaving;
@@ -81,10 +88,15 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
       _store?.toast.removeListener(_toast);
       _store?.onScreen.removeListener(_toast);
       _store?.tab.removeListener(_switched);
+      _store?.onScreen.removeListener(_news);
+      _store?.onScreen.removeListener(_update);
+      _store?.updater.removeListener(_update);
       _store = s
         ..toast.addListener(_toast)
         ..onScreen.addListener(_toast)
         ..onScreen.addListener(_news)
+        ..onScreen.addListener(_update)
+        ..updater.addListener(_update)
         ..tab.addListener(_switched);
       _shown = s.tab.value;
       _built.add(_shown);
@@ -92,6 +104,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _toast();
         _news();
+        _update();
       });
     }
   }
@@ -101,11 +114,21 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     _store?.toast.removeListener(_toast);
     _store?.onScreen.removeListener(_toast);
     _store?.onScreen.removeListener(_news);
+    _store?.onScreen.removeListener(_update);
+    _store?.updater.removeListener(_update);
     _store?.tab.removeListener(_switched);
     SendQueue.items.removeListener(_queued);
     _swap.dispose();
     _slide.dispose();
     super.dispose();
+  }
+
+  /// Builds tab [i] if it isn't yet. Brought in by a switch or a swipe, its content is there at once
+  /// ([EntranceGate]); later content still rises in.
+  void _arrive(int i) {
+    if (!_built.add(i)) return;
+    final hold = _holds.putIfAbsent(i, EntranceHold.new)..still = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => hold.still = false);
   }
 
   /// The tab [by] places along the bar from the one shown, if there is one.
@@ -127,7 +150,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     x = x.clamp(-width, width);
     if (next != _peek) {
       setState(() {
-        if (next != null) _built.add(next);
+        if (next != null) _arrive(next);
         _peek = next;
       });
     }
@@ -177,7 +200,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
       _slide.stop();
       _slide.value = 0;
       setState(() {
-        _built.add(next);
+        _arrive(next);
         _leaving = swiped ? null : _shown;
         _peek = null;
         _shown = next;
@@ -188,7 +211,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     }
     final still = MediaQuery.disableAnimationsOf(context);
     setState(() {
-      _built.add(next);
+      _arrive(next);
       _leaving = still ? null : _shown;
       _shown = next;
       Shell.minimized.value = false;
@@ -205,6 +228,18 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     Future<void>.delayed(const Duration(milliseconds: 600), () {
       if (mounted) showWhatsNew(context);
     });
+  }
+
+  /// A newer version found (the updater: Android, or a sideloaded iPhone; asked 1405/09/24: "if
+  /// there's update available, notify user"): said once by itself, with «ببین» opening its sheet,
+  /// after the opening animation. It then waits on Today, at the top of Settings and in «درباره».
+  void _update() {
+    final u = _store?.updater.found;
+    if (u == null || !mounted || _store?.onScreen.value != true) return;
+    final prefs = Prefs.instance;
+    if (prefs.updateTold == u.version) return;
+    prefs.updateTold = u.version;
+    showToast(context, 'نسخه ${fa(u.version)} آمده', action: 'ببین', onAction: () => openUpdate(context));
   }
 
   /// The store's short lines (a note taken from the widget, a setting saved), dropped from the top.
@@ -317,7 +352,10 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
                   ),
                 );
               },
-              child: RepaintBoundary(child: _pages[i]),
+              child: EntranceGate(
+                hold: _holds.putIfAbsent(i, EntranceHold.new),
+                child: RepaintBoundary(child: _pages[i]),
+              ),
             ),
           ),
         ),
@@ -380,7 +418,18 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
                 ),
               ),
               child: Stack(
-                children: [for (final i in order) Positioned.fill(key: ValueKey(i), child: page(i))],
+                children: [
+                  // The skin's ground under the tabs (its glows, not its moving pieces), so what shows
+                  // past a tab's edge is the page's color, not the app's black: a swipe past the first
+                  // or last tab, a spring overshooting, a tab settling from a hair smaller (report
+                  // 1405/09/24: "if it's last page and we change it to the next page, it shows the next
+                  // screen black").
+                  const Positioned.fill(
+                    key: ValueKey('ground'),
+                    child: RepaintBoundary(child: Backdrop(fx: false)),
+                  ),
+                  for (final i in order) Positioned.fill(key: ValueKey(i), child: page(i)),
+                ],
               ),
             ),
           ),

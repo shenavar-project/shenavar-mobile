@@ -1025,12 +1025,30 @@ class QuickFill {
     shortfall: _i(j['shortfall']),
     requests: _list(j['requests'], Request.fromJson),
     days: _list(j['days'], QuickDay.fromJson),
-    skipped: (j['skipped'] as List<dynamic>? ?? const []).map((e) => ((e as Json)['why'] as String?) ?? '').toList(),
+    skipped: _list(j['skipped'], QuickSkip.fromJson),
   );
   final int balanceBefore, balanceAfter, shortfall;
   final List<Request> requests;
   final List<QuickDay> days;
-  final List<String> skipped;
+  final List<QuickSkip> skipped;
+}
+
+/// A day «ثبت سریع» leaves alone, and why (`dto::QuickSkipDto`).
+class QuickSkip {
+  const QuickSkip({required this.jalali, required this.why});
+  factory QuickSkip.fromJson(Json j) =>
+      QuickSkip(jalali: JDate.fromJson(j['jalali'] as Json), why: (j['why'] as String?) ?? 'unknown');
+  final JDate jalali;
+  final String why;
+
+  /// The desktop's words (`quick::skip_text`).
+  String get whyText => switch (why) {
+    'may_arrive' => 'آخرین روز حضوری؛ تردد دستگاه شاید هنوز در راه باشد',
+    'mixed' => 'چند ورود و خروج دارد؛ کمبودش را خودت ثبت کن',
+    'invalid_leave' => 'مرخصی ساعتی‌اش با ترددها جور نیست؛ اول آن را درست کن',
+    'not_synced' => 'هنوز از سامانه گرفته نشده',
+    _ => '',
+  };
 }
 
 /// The built-in notification sounds (the desktop's `sound` crate, `scripts/make-punch-sound.py`

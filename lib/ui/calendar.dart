@@ -87,8 +87,11 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
     final p = s.period;
     if (p == null || _quick) return;
     setState(() => _quick = true);
-    await runQuickFill(context, p);
-    if (mounted) setState(() => _quick = false);
+    try {
+      await runQuickFill(context, p);
+    } finally {
+      if (mounted) setState(() => _quick = false);
+    }
   }
 
   void _menu(BuildContext context, DaySummary d) {

@@ -47,6 +47,8 @@ class SettingsPage extends StatelessWidget {
     return SubPage(
       title: 'تنظیمات',
       children: [
+        // A newer version waiting: first, as a phone's own settings show one.
+        if (s.updater.found != null) const UpdateRow(),
         Pressable(
           onTap: () => push(context, const AccountPage()),
           semantics: 'حساب',

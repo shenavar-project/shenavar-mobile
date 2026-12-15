@@ -41,7 +41,8 @@ class Store extends ChangeNotifier {
     });
   }
 
-  /// Android's updater (`android.json` in the releases repo); never checks on iPhone or without a token.
+  /// The updater (`android.json` on the latest release): Android's release builds, and a sideloaded
+  /// iPhone's, which only hears of a version.
   final Updater updater;
 
   static const _platform = MethodChannel('shenavar/platform');
@@ -232,6 +233,15 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [load] after something changed the figures. The months shown stay on screen until their new
+  /// copies come (clearing them first dropped the calendar to its spinner and played its entrance
+  /// again on every pull to refresh); the others are dropped, to be read again when opened.
+  Future<void> _reload() async {
+    final stale = _months.keys.toSet();
+    await load();
+    _months.removeWhere((p, _) => stale.contains(p) && p != period && p != todayPeriod);
+  }
+
   Future<Month?> loadMonth((int, int) p) async {
     try {
       final m = await api.month(p.$1, p.$2);
@@ -257,8 +267,7 @@ class Store extends ChangeNotifier {
     notifyListeners();
     try {
       status = await api.sync();
-      _months.clear();
-      await load();
+      await _reload();
     } on ApiError catch (e) {
       error = e.message;
     } finally {
@@ -274,8 +283,7 @@ class Store extends ChangeNotifier {
     } on ApiError catch (e) {
       throw ApiError(noteRefusal(e.message), code: e.code);
     }
-    _months.clear();
-    await load();
+    await _reload();
     return d;
   }
 
@@ -309,8 +317,7 @@ class Store extends ChangeNotifier {
       final r = await api.call('note_now', {'kind': arrival ? 'in' : 'out'}) as Json;
       final refused = r['refused'] as String?;
       if (refused != null) return refused;
-      _months.clear();
-      await load();
+      await _reload();
       final at = arrival ? today?.assumedIn : today?.assumedOut;
       if (announce) toast.value = '${arrival ? 'ورود' : 'خروج'} ${at == null ? '' : clock(at)} یادداشت شد';
       return null;
@@ -325,10 +332,7 @@ class Store extends ChangeNotifier {
     try {
       status = await api.set(method, args);
       notifyListeners();
-      if (reload) {
-        _months.clear();
-        await load();
-      }
+      if (reload) await _reload();
       return null;
     } on ApiError catch (e) {
       return e.message;

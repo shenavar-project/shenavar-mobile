@@ -95,7 +95,7 @@ a password is written `\\`. `keytool -list -keystore shenavar-signing.pfx` shows
    hours), as a line on Today and a row in «درباره».
 6. In App Store Connect the build shows in TestFlight after Apple processes it. Add testers, or submit it.
 
-## Updates on Android
+## Updates
 
 `lib/data/update.dart` reads `android.json` from this repo's latest published release
 (`https://github.com/shenavar-project/shenavar-mobile/releases/latest/download/android.json`): the repo is public, so no
@@ -105,7 +105,13 @@ published; until the first one is, the address answers 404, which the app takes 
 the APK into the app's folder (`files/updates/`), `install_apk` (MainActivity) checks its SHA-256 and hands it to
 Android's installer, which asks the user and refuses an APK signed with another key. The first time, Android asks
 to allow installs from Shenavar (`REQUEST_INSTALL_PACKAGES`). Only release builds check (or one built with
-`--dart-define=SHENAVAR_UPDATES=on`); iPhone builds never do.
+`--dart-define=SHENAVAR_UPDATES=on`).
+
+On iPhone only a sideloaded copy checks: one installed from the release's unsigned `.ipa` with Sideloadly or
+AltStore carries a provisioning profile (`embedded.mobileprovision`), which App Store and TestFlight copies
+don't (Apple updates those). It reads the same `android.json` for the version and its notes, says it once, and
+its «صفحه‌ی دانلود» opens the latest release's page in the browser, where the `.ipa` is. Nothing is downloaded
+by the app. So every published release must carry the `.ipa` (the workflow attaches it every time).
 
 Phones on a build from before the updater (signed with the debug key), or one that read the old private
 `shenavar-releases` with a token, need one manual install of a release; from then on they update themselves.
