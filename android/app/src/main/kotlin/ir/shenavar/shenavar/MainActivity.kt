@@ -54,6 +54,7 @@ import javax.crypto.spec.GCMParameterSpec
  *   Android's installer, which asks the user and checks it is signed with this app's key; the
  *   first time, the setting that allows installs from Shenavar instead;
  * - from here to Dart, `shake`: the phone was shaken while the app was in front («گزارش مشکل»).
+ * - `device_quiet`, and from here `quiet` when it changes: the phone's Do Not Disturb (the profile's dot).
  *
  * The app icon's long-press menu (`publishShortcuts`) opens the app with a launch action, carrying
  * this install's token like the widgets' taps.
@@ -81,11 +82,34 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
+        val quiet = android.content.IntentFilter(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+        // Not exported: the system's own broadcast still comes (and 14+ asks every receiver to say).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(quietChanged, quiet, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(quietChanged, quiet)
+        }
     }
 
     override fun onPause() {
         sensors.unregisterListener(this)
+        runCatching { unregisterReceiver(quietChanged) }
         super.onPause()
+    }
+
+    // MARK: Do Not Disturb
+
+    /** The phone's Do Not Disturb is on: any interruption filter but "all" (no permission needed to read it). */
+    private fun deviceQuiet(): Boolean {
+        val f = getSystemService(NotificationManager::class.java).currentInterruptionFilter
+        return f != NotificationManager.INTERRUPTION_FILTER_ALL && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+    }
+
+    /** Tells Dart when it changes while the app is in front (a system broadcast, registered while resumed). */
+    private val quietChanged = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            channel?.invokeMethod("quiet", deviceQuiet())
+        }
     }
 
     /** Two jolts over 2.5 g within 0.8 s are a shake; then quiet for 2 s. */
@@ -312,6 +336,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         channel = ch
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
+                "device_quiet" -> result.success(deviceQuiet())
                 "info" -> result.success(
                     mapOf("dir" to filesDir.absolutePath, "key" to DeviceKey.get(this), "device" to deviceName())
                 )
@@ -319,6 +344,19 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     @Suppress("UNCHECKED_CAST")
                     ShenavarWidgets.save(this, call.arguments as Map<String, Any?>)
                     result.success(null)
+                }
+                // The skin's scenes and colors for the widgets (`Store.publishWidgetScene`): a few
+                // pictures to write and every widget to redraw, off the main thread.
+                "widget_scene" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val v = call.arguments as Map<String, Any?>
+                    val app = applicationContext
+                    Thread {
+                        val ok = runCatching { ShenavarWidgets.saveScene(app, v) }
+                            .onFailure { android.util.Log.w("Shenavar", "widget scene: $it") }
+                            .isSuccess
+                        runOnUiThread { result.success(ok) }
+                    }.start()
                 }
                 "launch" -> {
                     result.success(pending)

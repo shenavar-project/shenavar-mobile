@@ -1,6 +1,7 @@
 /// «ظاهر» (asked 1405/09/17: "add themes and settings and all the configuration we had in the
 /// desktop app"): the desktop's Settings → ظاهر on the phone. «تم» (خودکار، روشن، تیره), «سبک»
-/// (the desktop's skins, `theme/skins.dart`) and «پس‌زمینه‌ی متحرک». Kept on this phone only and
+/// (the desktop's skins, `theme/skins.dart`), «ابزارک‌ها با سبک» (the home-screen widgets in the
+/// skin, `theme/widget_scenes.dart`) and «پس‌زمینه‌ی متحرک». Kept on this phone only and
 /// applied at once, as the desktop keeps them in its window's storage; the page itself is the
 /// preview, since it is drawn in the skin it picks.
 library;
@@ -61,6 +62,18 @@ class _AppearancePageState extends State<AppearancePage> {
         Section(
           cap: 'آیکون برنامه',
           child: const Group(children: [IconRow()]),
+        ),
+        Section(
+          child: Group(
+            children: [
+              SwitchRow(
+                label: 'ابزارک‌ها با سبک',
+                note: 'ابزارک‌های صفحه‌ی اصلی هم منظره و رنگ‌های سبک را می‌گیرند؛ با سبک اصلی ساده می‌مانند.',
+                value: prefs.widgetSkin,
+                onChanged: (v) => prefs.widgetSkin = v,
+              ),
+            ],
+          ),
         ),
         AnimatedSize(
           duration: const Duration(milliseconds: 320),

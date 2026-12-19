@@ -173,6 +173,11 @@ class _BalancePageState extends State<BalancePage> {
                       index: 0,
                       child: _Hero(m: m, policy: policy, isNow: isNow, past: past, ahead: ahead),
                     ),
+                    // Incomplete days and late days counted whole: the balance isn't final yet (1405/09/25).
+                    if (unsettledText(m, policy) case final note?) ...[
+                      const SizedBox(height: 10),
+                      Entrance(index: 1, child: _Unsettled(note)),
+                    ],
                     const SizedBox(height: 10),
                     Entrance(index: 1, child: _Stats(m: m)),
                     const SizedBox(height: 18),
@@ -378,6 +383,31 @@ class _Chip extends StatelessWidget {
   }
 }
 
+/// Why the balance isn't final yet, under the hero: incomplete days counted only by what is whole
+/// in them, and late days counted whole until a leave (1405/09/25).
+class _Unsettled extends StatelessWidget {
+  const _Unsettled(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: t.cell, borderRadius: BorderRadius.circular(22)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(CupertinoIcons.exclamationmark_triangle_fill, size: 16, color: t.orange),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: Type.body(t, size: 14, c: t.label)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The two figures the balance is made of: the deficit (and the part of it from the fixed hours)
 /// and the overtime, each with its days.
 class _Stats extends StatelessWidget {
@@ -527,15 +557,24 @@ class _ChartState extends State<_Chart> {
         continue;
       } else if (s.complete) {
         final b = s.breakdown!;
-        out.add(_Bar(d, b.worked, dayTone(d), '$name · ${span(b.worked)} · ${resultText(b.result)}'));
+        // Entered after the core start: its hours, and the whole day the balance takes (1405/09/25).
+        final taken = d.lateAbsent ? ' · در تراز ${resultText(s.counted!.result)} تا مرخصی' : '';
+        out.add(_Bar(d, b.worked, dayTone(d), '$name · ${span(b.worked)} · ${resultText(b.result)}$taken'));
       } else if (s.dailyLeave) {
         out.add(_Bar(d, req, Tone.leave, '$name · مرخصی ${wholeDayName(d.leave)}'));
       } else if (d.isToday) {
         final b = widget.today?.ifOutNow;
         final w = b == null ? 0 : b.worked + b.early;
         out.add(_Bar(d, w, Tone.today, '$name · امروز ${span(w)} تا الان'));
+      } else if (s.incomplete && s.counted != null) {
+        // A past problem day: what the balance counted for it (asked 1405/09/25).
+        final b = s.counted!;
+        final until = d.lateAbsent ? ' تا مرخصی' : '';
+        out.add(
+          _Bar(d, b.worked, Tone.none, '$name · ${reasonText(s.reason, d.unpaired)} · ${resultText(b.result)}$until'),
+        );
       } else if (s.incomplete) {
-        out.add(_Bar(d, req, Tone.none, '$name · ${reasonText(s.reason)}'));
+        out.add(_Bar(d, req, Tone.none, '$name · ${reasonText(s.reason, d.unpaired)}'));
       } else if (s.future && widget.target != null) {
         out.add(
           _Bar(

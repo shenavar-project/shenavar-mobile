@@ -75,6 +75,13 @@ final class ShenavarPlatform: NSObject, FlutterPlugin, FlutterSceneLifeCycleDele
       WidgetLines.save(v)
       LiveDay.update(v)
       result(nil)
+    case "widget_scene":
+      // The skin's scenes and colors for the widgets (`Store.publishWidgetScene`).
+      let v = (call.arguments as? [String: Any]) ?? [:]
+      DispatchQueue.global(qos: .utility).async {
+        let ok = WidgetLines.saveScene(v)
+        DispatchQueue.main.async { result(ok) }
+      }
     case "launch":
       result(pending)
       pending = nil
@@ -426,6 +433,35 @@ enum WidgetLines {
     _ = LaunchToken.value
     d.set(v.filter { !($0.value is NSNull) }, forKey: "widget")
     WidgetCenter.shared.reloadAllTimelines()
+  }
+
+  /// The skin the widgets wear: its four scenes in the group's `scene/` folder and its colors in
+  /// `widget_look`; for the default skin, neither (the plain look). False when there is no group
+  /// to write to (the widgets couldn't read it).
+  static func saveScene(_ v: [String: Any]) -> Bool {
+    guard let id = AppGroup.id, let d = AppGroup.defaults,
+      let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+    else { return false }
+    let dir = root.appendingPathComponent("scene", isDirectory: true)
+    let skin = v["skin"] as? String ?? "default"
+    if skin == "default" {
+      try? FileManager.default.removeItem(at: dir)
+      d.removeObject(forKey: "widget_look")
+    } else {
+      do {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for k in ["small_light", "small_dark", "wide_light", "wide_dark"] {
+          guard let data = (v[k] as? FlutterStandardTypedData)?.data else { return false }
+          try data.write(to: dir.appendingPathComponent("\(k).png"), options: .atomic)
+        }
+      } catch {
+        return false
+      }
+      // Colors come as numbers (an ARGB past 2³¹ as a 64-bit one): kept as they are.
+      d.set(["skin": skin, "light": v["light"] ?? [:], "dark": v["dark"] ?? [:]], forKey: "widget_look")
+    }
+    WidgetCenter.shared.reloadAllTimelines()
+    return true
   }
 }
 

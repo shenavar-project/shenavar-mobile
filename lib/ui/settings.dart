@@ -27,6 +27,8 @@ import 'look.dart';
 import 'report.dart';
 import 'changes.dart';
 import 'licenses.dart';
+import 'disclaimer.dart' show DisclaimerPoints, disclaimerTitle;
+import 'simulator.dart';
 import 'lock.dart';
 import '../state/prefs.dart';
 
@@ -128,6 +130,12 @@ class SettingsPage extends StatelessWidget {
               leading: _Label(CupertinoIcons.question, t.purple, 'راهنما'),
               chevron: true,
               onTap: () => push(context, const GuidePage()),
+            ),
+            // An imagined day under the rules in effect (1405/09/25).
+            GRow(
+              leading: _Label(CupertinoIcons.slider_horizontal_3, t.accent, 'امتحان کن'),
+              chevron: true,
+              onTap: () => push(context, const SimulatorPage()),
             ),
             GRow(
               leading: _Label(CupertinoIcons.lab_flask, t.gray, 'آزمایشی'),
@@ -873,6 +881,8 @@ class _AboutPage extends StatelessWidget {
             GRow(leading: Stacked('هیچ چیز خودکار نمی‌رود', 'هر درخواست فقط از برگه‌ی ارسال و با دکمه‌ی خودت می‌رود.')),
           ],
         ),
+        // The disclaimer accepted at the start (1405/09/25), to read again.
+        const Section(cap: disclaimerTitle, child: DisclaimerPoints()),
       ],
     );
   }

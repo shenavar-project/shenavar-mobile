@@ -2,115 +2,146 @@
 <!-- Medium «امروز» (artboard 11): the leave time, the entry, the time left counting down by
      itself (a system chronometer), the period's balance, this week as icons, and «یادداشت خروج». The texts are the
      artboard's, for the widget picker's preview; the provider sets every one when it draws. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
-    android:gravity="center_vertical"
-    android:layoutDirection="rtl"
-    android:orientation="horizontal"
-    android:padding="16dp">
+    android:layoutDirection="rtl">
+
+    <!-- The skin's scene (`Widgets.Face.background`), drawn at the widget's size with its corners;
+         gone in the plain look, which is the background above. -->
+    <ImageView
+        android:id="@+id/scene"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
 
     <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="16dp">
 
-        <TextView
-            android:id="@+id/headline"
-            android:text="ساعت ۱۷:۲۰ می‌توانی بروی"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/vazirmatn_bold"
-            android:maxLines="2"
-            android:textColor="@color/widget_label"
-            android:textSize="17sp" />
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/headline"
+                android:text="ساعت ۱۷:۲۰ می‌توانی بروی"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/vazirmatn_bold"
+                android:maxLines="2"
+                android:textColor="@color/widget_label"
+                android:textSize="17sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/entry"
+                    android:text="ورود ۸:۲۰ · ۳:۰۸ مانده"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/vazirmatn_regular"
+                    android:textColor="@color/widget_label2"
+                    android:textSize="13sp" />
+
+                <Chronometer
+                    android:id="@+id/left"
+                    android:visibility="gone"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/vazirmatn_regular"
+                    android:textColor="@color/widget_label2"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/balance"
+                android:text="تراز دوره −۴:۳۰"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:fontFamily="@font/vazirmatn_bold"
+                android:textColor="@color/widget_label"
+                android:textSize="13sp" />
+
+            <!-- This week, Saturday first, as icons (`Widgets.week`). -->
+            <ImageView
+                android:id="@+id/week"
+                android:layout_width="wrap_content"
+                android:layout_height="22dp"
+                android:layout_marginTop="6dp"
+                android:adjustViewBounds="true"
+                android:scaleType="fitStart" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/entry"
-                android:text="ورود ۸:۲۰ · ۳:۰۸ مانده"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/vazirmatn_regular"
-                android:textColor="@color/widget_label2"
-                android:textSize="13sp" />
-
-            <Chronometer
-                android:id="@+id/left"
-                android:visibility="gone"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/vazirmatn_regular"
-                android:textColor="@color/widget_label2"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/balance"
-            android:text="تراز دوره −۴:۳۰"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:fontFamily="@font/vazirmatn_bold"
-            android:textColor="@color/widget_label"
-            android:textSize="13sp" />
-
-        <!-- This week, Saturday first, as icons (`Widgets.week`). -->
-        <ImageView
-            android:id="@+id/week"
-            android:layout_width="wrap_content"
-            android:layout_height="22dp"
-            android:layout_marginTop="6dp"
-            android:adjustViewBounds="true"
-            android:scaleType="fitStart" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:orientation="vertical">
-
-        <FrameLayout
-            android:layout_width="64dp"
-            android:layout_height="64dp">
-
-            <ImageView
-                android:id="@+id/ring"
-                android:src="@drawable/widget_ring_preview"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:importantForAccessibility="no" />
-
-            <TextView
-                android:id="@+id/worked"
-                android:text="۵:۵۲"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:fontFamily="@font/vazirmatn_bold"
-                android:gravity="center"
-                android:textColor="@color/widget_label"
-                android:textSize="14sp" />
-        </FrameLayout>
-
-        <TextView
-            android:id="@+id/note_out"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/widget_button"
-            android:fontFamily="@font/vazirmatn_bold"
+            android:layout_height="match_parent"
             android:gravity="center"
-            android:paddingHorizontal="12dp"
-            android:text="یادداشت خروج"
-            android:textColor="#FFFFFFFF"
-            android:textSize="13sp" />
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="64dp"
+                android:layout_height="64dp">
+
+                <ImageView
+                    android:id="@+id/ring"
+                    android:src="@drawable/widget_ring_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/worked"
+                    android:text="۵:۵۲"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:fontFamily="@font/vazirmatn_bold"
+                    android:gravity="center"
+                    android:textColor="@color/widget_label"
+                    android:textSize="14sp" />
+            </FrameLayout>
+
+            <!-- «یادداشت خروج»: a pill tinted in the skin's button color (a color filter, which a widget
+                 can set on any Android, where a background's tint needs 12), its words over it. -->
+            <FrameLayout
+                android:id="@+id/note_out"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginTop="8dp">
+
+                <ImageView
+                    android:id="@+id/note_out_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/widget_pill"
+                    android:tint="@color/widget_accent" />
+
+                <TextView
+                    android:id="@+id/note_out_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:fontFamily="@font/vazirmatn_bold"
+                    android:gravity="center"
+                    android:paddingHorizontal="12dp"
+                    android:text="یادداشت خروج"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp" />
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

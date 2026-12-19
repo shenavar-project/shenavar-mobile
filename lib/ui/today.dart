@@ -255,6 +255,12 @@ class _Hero extends StatelessWidget {
               ),
             ),
             if (sub.isNotEmpty) Text(sub, style: Type.sub(t)),
+            // Where the leave time is: a late entry needs a leave, and a punch may have the wrong side.
+            AnimatedSize(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              child: _Warnings(today: today, policy: policy),
+            ),
             const SizedBox(height: 14),
             Center(
               child: Semantics(
@@ -301,6 +307,92 @@ class _Hero extends StatelessWidget {
             ],
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// What Today must say beside its leave time (1405/09/25): an entry after the core start with no
+/// leave reaching it (the core's `needs_leave` note), a break with no leave over it (`long_gap`), and two entries without an exit (or two exits
+/// without an entry), which the system likely recorded the wrong way round.
+class _Warnings extends StatelessWidget {
+  const _Warnings({required this.today, required this.policy});
+  final Today today;
+  final Policy policy;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final s = AppScope.of(context);
+    final late = today.notes.where((n) => n['note'] == 'needs_leave').firstOrNull;
+    final gap = today.notes.where((n) => n['note'] == 'long_gap').firstOrNull;
+    final wrongSide = wrongSideText(today.unpaired);
+    if (late == null && gap == null && wrongSide == null) return const SizedBox(width: double.infinity);
+    final p = s.todayPeriod;
+    final day = p == null ? null : s.monthOf(p)?.days.where((d) => d.isToday).firstOrNull;
+    Widget line(IconData icon, Color color, String text, {Widget? action}) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 16, color: color),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(text, style: Type.body(t, size: 14, c: t.label)),
+                ?action,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (late != null)
+          line(
+            CupertinoIcons.clock_fill,
+            t.red,
+            'ورودت ${clock((late['at'] as num).toInt())} بود، بعد از ${clock(policy.coreStart)}: امروز مرخصی می‌خواهد.'
+            '${policy.lateEntryAbsent ? ' وگرنه کل روز کسری حساب می‌شود.' : ''}',
+            action: day == null || s.status?.canSubmit == false
+                ? null
+                : CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 32),
+                    onPressed: () => openLateLeave(context, day, policy),
+                    child: Text('درخواست مرخصی…', style: Type.body(t, size: 14, c: t.accent)),
+                  ),
+          ),
+        // A break longer than the free gap with no leave over it (1405/09/25).
+        if (gap != null)
+          line(
+            CupertinoIcons.hourglass,
+            t.orange,
+            'از ${clock((gap['start'] as num).toInt())} تا ${clock((gap['end'] as num).toInt())} بیرون بودی، '
+            'بیش از ${fa(policy.gapFree)} دقیقه: مرخصی ساعتی می‌خواهد.',
+            action: day == null || s.status?.canSubmit == false
+                ? null
+                : CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 32),
+                    onPressed: () => openRequestForm(
+                      context,
+                      kind: ReqKind.hourly,
+                      day: day,
+                      from: (gap['start'] as num).toInt(),
+                      to: (gap['end'] as num).toInt(),
+                    ),
+                    child: Text('درخواست مرخصی…', style: Type.body(t, size: 14, c: t.accent)),
+                  ),
+          ),
+        if (wrongSide != null) line(CupertinoIcons.arrow_right_arrow_left, t.orange, wrongSide),
       ],
     );
   }

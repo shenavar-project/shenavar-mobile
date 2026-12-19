@@ -10,6 +10,11 @@ import 'package:flutter/widgets.dart';
 
 import 'store.dart';
 
+/// The disclaimer's text revision (`lib/ui/disclaimer.dart`), in step with the core's
+/// `dto::DISCLAIMER_REVISION`: a new one asks again. The screens test accepts it on the real core,
+/// which refuses a revision below its own.
+const disclaimerRevision = 3;
+
 /// The experiments (Settings → «آزمایشی», asked 1405/09/17: "add experimental features too, just
 /// like you did for the desktop app"). All off by default, kept on this phone, applied at once.
 enum Exp {
@@ -75,8 +80,8 @@ class Prefs extends ChangeNotifier {
 
   /// Tests: an empty set, loaded, kept in memory only.
   @visibleForTesting
-  void testing({bool introSeen = true}) {
-    _data = {'intro_seen': introSeen};
+  void testing({bool introSeen = true, bool disclaimer = true}) {
+    _data = {'intro_seen': introSeen, if (disclaimer) 'disclaimer': disclaimerRevision};
     _loaded = true;
     _memory = true;
     notifyListeners();
@@ -100,6 +105,13 @@ class Prefs extends ChangeNotifier {
     notifyListeners();
     _save();
   }
+
+  /// The disclaimer's revision accepted on this phone (`lib/ui/disclaimer.dart`), 0 for none.
+  int get disclaimer => (_data['disclaimer'] as num?)?.toInt() ?? 0;
+  set disclaimer(int v) => _put('disclaimer', v);
+
+  /// The disclaimer in force is accepted: the app may be used.
+  bool get disclaimerOk => disclaimer >= disclaimerRevision;
 
   /// «تم»: `auto` follows the phone, or `light` / `dark` (the desktop's «خودکار/روشن/تیره»).
   String get theme => switch (_data['theme']) {
@@ -130,6 +142,22 @@ class Prefs extends ChangeNotifier {
   /// سبک», the skin's icon, following it). Before 1405/09/21 a switch, `icon_follows_skin`: on is `skin`.
   String get appIcon => (_data['app_icon'] as String?) ?? (_data['icon_follows_skin'] == true ? 'skin' : 'default');
   set appIcon(String v) => _put('app_icon', v);
+
+  /// The calendar's layout: the month's cells (false) or its days as a table, one under another
+  /// (asked 1405/09/28: "we have table view for the calendar in the desktop, do the same for
+  /// mobile too"). Kept on this phone, as the desktop keeps it in its window.
+  bool get calendarTable => _data['calendar_table'] == true;
+  set calendarTable(bool v) => _put('calendar_table', v);
+
+  /// The home-screen widgets wear the skin («ابزارک‌ها با سبک»): its scene behind them and its colors
+  /// (asked 1405/09/28: "apply themes to widgets too"). On unless turned off.
+  bool get widgetSkin => _data['widget_skin'] != false;
+  set widgetSkin(bool v) => _put('widget_skin', v);
+
+  /// What the widgets last got of the skin (`Store.publishWidgetScene`): the skin and the scenes'
+  /// revision, so the same scenes aren't painted and sent again at every start.
+  String? get widgetScene => _data['widget_scene'] as String?;
+  set widgetScene(String? v) => _put('widget_scene', v);
 
   /// «قفل برنامه»: the phone's own lock when the app opens and after a minute away (off).
   bool get appLock => _data['app_lock'] == true;

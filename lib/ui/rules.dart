@@ -66,6 +66,9 @@ class _RulesPageState extends State<RulesPage> {
     'core_double',
     'fixed_shortage_double',
     'gap_free',
+    'gap_needs_leave',
+    'hourly_leave_max',
+    'late_entry_absent',
   ];
 
   static bool _same(Object? a, Object? b) {
@@ -240,6 +243,11 @@ class _RulesPageState extends State<RulesPage> {
                 (v) => '${fa(v)} دقیقه',
                 note: 'این‌قدر یا کمتر، حضور حساب می‌شود',
               ),
+              toggle(
+                'gap_needs_leave',
+                'بیرون رفتن بیشتر، مرخصی می‌خواهد',
+                note: 'در ساعت شناور، بی‌مرخصی ساعتی، در «مشکلات» می‌آید. حساب روز عوض نمی‌شود.',
+              ),
             ],
           ),
         ),
@@ -264,6 +272,11 @@ class _RulesPageState extends State<RulesPage> {
               toggle('core_double', 'کسری ساعت ثابت دو برابر', note: 'تأخیر بعد از شروع و رفتن پیش از پایانش'),
               toggle('fixed_shortage_double', 'کسری روز ثابت دو برابر', note: 'روزی که از ساعت ثابت بیرون می‌زند'),
               toggle('no_punches_deficit', 'روز بی‌تردد، کسری کامل', note: 'روز کاری گذشته بدون تردد و مرخصی'),
+              toggle(
+                'late_entry_absent',
+                'ورود بعد از ساعت ثابت، کل روز',
+                note: 'روز گذشته‌ای که بعد از شروع ساعت ثابت آمدی، تا مرخصی بگیری کل روز کسری است',
+              ),
             ],
           ),
         ),
@@ -273,6 +286,15 @@ class _RulesPageState extends State<RulesPage> {
             children: [
               toggle('evening_leave_enabled', 'مرخصی ساعتی عصر', note: 'از خروج تا پایان خروج شناور'),
               step('daily_leave', 'مرخصی روزانه از سهمیه', 60, 720, 15, (v) => span(v)),
+              step(
+                'hourly_leave_max',
+                'سقف مرخصی ساعتی',
+                0,
+                600,
+                15,
+                (v) => v == 0 ? 'بی‌سقف' : span(v),
+                note: 'بلندترش پیش از ارسال هشدار می‌گیرد؛ سامانه تصمیم می‌گیرد',
+              ),
               step('sick_days_per_year', 'سقف استعلاجی در سال', 0, 30, 1, (v) => '${fa(v)} روز'),
               step('women_days_per_period', 'روز بانوان در دوره', 0, 5, 1, (v) => '${fa(v)} روز'),
             ],
@@ -297,7 +319,8 @@ class _RulesPageState extends State<RulesPage> {
     List<dynamic> l => l.length == 5 ? 'شنبه تا چهارشنبه' : fa(l.length),
     num n when k.contains('days') => '${fa(n)} روز',
     num n when k == 'gap_free' => '${fa(n)} دقیقه',
-    num n when k == 'required' || k == 'daily_leave' => span(n.toInt()),
+    num n when k == 'hourly_leave_max' && n == 0 => 'بی‌سقف',
+    num n when k == 'required' || k == 'daily_leave' || k == 'hourly_leave_max' => span(n.toInt()),
     num n => clock(n.toInt()),
     _ => '',
   };

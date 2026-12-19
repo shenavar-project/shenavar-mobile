@@ -153,6 +153,24 @@ IssueLook issueLook(BuildContext context, Issue issue) {
 
   void showDay() => openDaySheet(context, i.jalali);
 
+  // An unpaired punch's sides: entries left without an exit, exits without an entry.
+  final openIns = [
+    for (final p in i.unpaired)
+      if (p.isIn) p.at,
+  ];
+  final loneOuts = [
+    for (final p in i.unpaired)
+      if (!p.isIn) p.at,
+  ];
+  final legacy = i.unpaired.isEmpty;
+  final noExit = legacy ? i.firstIn != null && i.lastOut == null : openIns.isNotEmpty;
+  final noEntry = legacy ? i.firstIn == null && i.lastOut != null : loneOuts.isNotEmpty;
+  if (legacy && noExit) openIns.add(i.firstIn!);
+  if (legacy && noEntry) loneOuts.add(i.lastOut!);
+  // Two entries without an exit (or two exits without an entry): the system likely recorded one
+  // the wrong way round; it is corrected there, not here (report 1405/09/25).
+  final wrongSide = wrongSideText(i.unpaired);
+
   final (
     Color bg,
     Color fg,
@@ -163,25 +181,90 @@ IssueLook issueLook(BuildContext context, Issue issue) {
     String action,
     VoidCallback onAction,
   ) = switch (i.kind) {
-    'unpaired_punch' when i.firstIn != null && i.lastOut == null => (
+    // Which side is missing, from the punches without a pair (asked 1405/09/25: «ورود ثبت نشده» or
+    // «خروج ثبت نشده»); an older core sent none, and then the first entry and last exit tell.
+    'unpaired_punch' when noExit && !noEntry => (
       t.gray,
       white,
       CupertinoIcons.arrow_left_square,
       'خروج ثبت نشده',
-      'ورود ${clock(i.firstIn!)} هست، خروج نیست',
-      'تا خروج ثبت نشود این روز حساب نمی‌شود. شناور ساعت گمشده را حدس نمی‌زند.',
-      'درخواست خروج دستی…',
-      () => openRequestForm(context, kind: ReqKind.punch, day: day, punchIn: false, at: s.status?.quickExit ?? 1020),
+      openIns.length == 1
+          ? 'ورود ${clock(openIns.single)} هست، خروجش نیست'
+          : 'ورود ${openIns.map(clock).join(' و ')} هست، خروج نیست',
+      wrongSide != null
+          ? '$wrongSide تا درست شود، فقط جفت‌های کامل در تراز است.'
+          : 'تا خروج ثبت شود، فقط جفت‌های کامل این روز در تراز است. شناور ساعت گمشده را حدس نمی‌زند.',
+      wrongSide != null ? 'نمایش روز' : 'درخواست خروج دستی…',
+      wrongSide != null
+          ? showDay
+          : () => openRequestForm(
+              context,
+              kind: ReqKind.punch,
+              day: day,
+              punchIn: false,
+              at: s.status?.quickExit ?? 1020,
+            ),
     ),
-    'unpaired_punch' => (
+    'unpaired_punch' when noEntry && !noExit => (
       t.gray,
       white,
       CupertinoIcons.arrow_right_square,
       'ورود ثبت نشده',
-      i.lastOut != null ? 'خروج ${clock(i.lastOut!)} هست، ورود نیست' : 'ورود و خروج با هم جور نیستند',
-      'تا ورود ثبت نشود این روز حساب نمی‌شود. شناور ساعت گمشده را حدس نمی‌زند.',
-      'درخواست ورود دستی…',
-      () => openRequestForm(context, kind: ReqKind.punch, day: day, punchIn: true, at: s.status?.quickEntry ?? 480),
+      'خروج ${loneOuts.map(clock).join(' و ')} هست، ورودش نیست',
+      wrongSide != null
+          ? '$wrongSide تا درست شود، فقط جفت‌های کامل در تراز است.'
+          : 'تا ورود ثبت شود، فقط جفت‌های کامل این روز در تراز است. شناور ساعت گمشده را حدس نمی‌زند.',
+      wrongSide != null ? 'نمایش روز' : 'درخواست ورود دستی…',
+      wrongSide != null
+          ? showDay
+          : () =>
+                openRequestForm(context, kind: ReqKind.punch, day: day, punchIn: true, at: s.status?.quickEntry ?? 480),
+    ),
+    'unpaired_punch' => (
+      t.gray,
+      white,
+      CupertinoIcons.arrow_right_arrow_left_square,
+      'ورود و خروج ثبت نشده',
+      noEntry && noExit
+          ? 'خروج ${loneOuts.map(clock).join(' و ')} ورود ندارد و ورود ${openIns.map(clock).join(' و ')} خروج'
+          : 'ورود و خروج با هم جور نیستند',
+      'تا درست شود، فقط جفت‌های کامل این روز در تراز است. در جزئیات روز ببین کدام کم است.',
+      'نمایش روز',
+      showDay,
+    ),
+    'late_entry' => (
+      t.red,
+      white,
+      CupertinoIcons.clock_fill,
+      'ورود بعد از ${clock(policy.coreStart)}',
+      i.firstIn != null ? 'ورود ${clock(i.firstIn!)}' : 'ورود دیر',
+      [
+        'ورود بعد از ${clock(policy.coreStart)} یعنی این روز مرخصی می‌خواهد.',
+        if (day != null) lateNeeds(day, policy, hourly: lateTakesHourly(day, policy, s.status)),
+      ].where((x) => x.isNotEmpty).join(' '),
+      'درخواست مرخصی…',
+      () => day == null ? openRequestForm(context, kind: ReqKind.wholeDay) : openLateLeave(context, day, policy),
+    ),
+    // A break longer than the free gap with no leave over it (asked 1405/09/25): a warning; the
+    // fix is an hourly leave over the break, the day's figure doesn't change.
+    'long_gap' => (
+      t.orange,
+      dark,
+      CupertinoIcons.hourglass,
+      'وقفه‌ی بلند',
+      i.gaps.isEmpty
+          ? 'وقفه‌ی این روز مرخصی ندارد'
+          : 'از ${i.gaps.map((g) => '${clock(g.start)} تا ${clock(g.end)}').join(' و ')} بیرون بودی',
+      [
+        'بیرون رفتن بیش از ${fa(policy.gapFree)} دقیقه در ساعت شناور مرخصی ساعتی می‌خواهد. حساب روز عوض نمی‌شود؛ این مدت در هر حال از کارکرد کم می‌شود.',
+        if (i.gaps.isNotEmpty && !policy.hourlyFits(i.gaps.first.length))
+          'این وقفه از سقف مرخصی ساعتی (${span(policy.hourlyLeaveMax)}) بلندتر است.',
+      ].join(' '),
+      day != null && i.gaps.isNotEmpty ? 'درخواست مرخصی…' : 'نمایش روز',
+      day != null && i.gaps.isNotEmpty
+          ? () =>
+                openRequestForm(context, kind: ReqKind.hourly, day: day, from: i.gaps.first.start, to: i.gaps.first.end)
+          : showDay,
     ),
     'no_punches' => (
       t.gray,
@@ -230,7 +313,7 @@ IssueLook issueLook(BuildContext context, Issue issue) {
       i.leaveStart != null
           ? 'مرخصی ساعتی ${clock(i.leaveStart!)} تا ${clock(i.leaveEnd!)} حساب نشد'
           : 'مرخصی ساعتی حساب نشد',
-      'مرخصی صبح فقط از ${clock(policy.floatStart)} تا ورود${i.firstIn != null ? ' (${clock(i.firstIn!)})' : ''} معتبر است.',
+      'مرخصی صبح فقط از ${clock(policy.floatStart)} تا ورود${i.firstIn != null ? ' (${clock(i.firstIn!)})' : ''} معتبر است. تا درست شود، این روز بدون این مرخصی در تراز است.',
       'نمایش روز',
       showDay,
     ),

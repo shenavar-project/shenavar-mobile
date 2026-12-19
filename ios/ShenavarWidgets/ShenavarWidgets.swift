@@ -5,8 +5,12 @@
 // the core's figures, already formatted with Persian digits). They never call the core and never
 // send anything; a tap opens the app (shenavar://…), and «یادداشت خروج» opens it and the app notes
 // the departure locally. The extension's deployment target is iOS 16.1 (README.md).
+//
+// They wear the app's skin (`WidgetLines.saveScene`, «ابزارک‌ها با سبک»): the scene the app painted
+// behind them and the skin's colors on them, where the system shows a widget's own background.
 
 import SwiftUI
+import UIKit
 import WidgetKit
 
 @main
@@ -182,6 +186,146 @@ struct Provider: TimelineProvider {
   }
 }
 
+// MARK: The skin
+
+/// The colors the app sent for its skin, in one mode (`widgetLook` in lib/theme/widget_scenes.dart).
+struct Ink {
+  let label, accent, track, button, onButton, deficit, overtime: Color
+  /// Light ink on a dark scene: the week's status colors are the dark mode's.
+  let light: Bool
+  /// Inside the ring, over the scene, so the worked time reads whatever is behind it.
+  let veil: Color
+
+  init?(_ m: [String: Any]?) {
+    func c(_ k: String) -> Color? {
+      guard let n = (m?[k] as? NSNumber)?.int64Value else { return nil }
+      let u = UInt32(truncatingIfNeeded: n)
+      return Color(
+        .sRGB, red: Double((u >> 16) & 0xFF) / 255, green: Double((u >> 8) & 0xFF) / 255,
+        blue: Double(u & 0xFF) / 255, opacity: Double(u >> 24) / 255)
+    }
+    guard let label = c("label"), let accent = c("accent"), let track = c("track"), let button = c("button"),
+      let onButton = c("on_button"), let deficit = c("deficit"), let overtime = c("overtime")
+    else { return nil }
+    self.label = label
+    self.accent = accent
+    self.track = track
+    self.button = button
+    self.onButton = onButton
+    self.deficit = deficit
+    self.overtime = overtime
+    light = m?["light"] as? Bool ?? false
+    veil = c("veil") ?? .clear
+  }
+}
+
+/// The skin the app sent, if it isn't the default: its colors and its scenes in the app group.
+struct Look {
+  let light: Ink
+  let dark: Ink
+  let dir: URL
+
+  static func read() -> Look? {
+    guard let id = AppGroup.id, let d = AppGroup.defaults, let v = d.dictionary(forKey: "widget_look"),
+      let light = Ink(v["light"] as? [String: Any]), let dark = Ink(v["dark"] as? [String: Any]),
+      let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+    else { return nil }
+    return Look(light: light, dark: dark, dir: root.appendingPathComponent("scene", isDirectory: true))
+  }
+
+  func ink(dark: Bool) -> Ink { dark ? self.dark : light }
+
+  func scene(wide: Bool, dark: Bool) -> UIImage? {
+    UIImage(contentsOfFile: dir.appendingPathComponent("\(wide ? "wide" : "small")_\(dark ? "dark" : "light").png").path)
+  }
+}
+
+private struct InkKey: EnvironmentKey {
+  static let defaultValue: Ink? = nil
+}
+
+extension EnvironmentValues {
+  /// The skin's colors, where the widget wears it; nil for the plain look.
+  var widgetInk: Ink? {
+    get { self[InkKey.self] }
+    set { self[InkKey.self] = newValue }
+  }
+}
+
+/// The scene, filling the widget from its bottom left (where the ground and the props are), as on Android.
+struct SceneImage: View {
+  let image: UIImage
+  var body: some View {
+    Color.clear.overlay(alignment: .bottomLeading) {
+      Image(uiImage: image).resizable().scaledToFill()
+    }
+    .clipped()
+    .environment(\.layoutDirection, .leftToRight)
+  }
+}
+
+/// The skin on a widget: the ink everywhere (the text's foreground, so `.secondary` follows it), the
+/// scene behind; the plain look when the app sent none.
+struct Skinned: ViewModifier {
+  /// Which scene: the medium widget's wide one or the small's square one.
+  let wide: Bool
+  @Environment(\.colorScheme) private var scheme
+
+  func body(content: Content) -> some View {
+    let look = Look.read()
+    let dark = scheme == .dark
+    if #available(iOSApplicationExtension 17.0, *) {
+      content.modifier(Skinned17(look: look, wide: wide))
+    } else {
+      let ink = look?.ink(dark: dark)
+      let image = look?.scene(wide: wide, dark: dark)
+      content
+        .modifier(Inked(ink: image == nil ? nil : ink))
+        .padding()
+        .background {
+          if let image { SceneImage(image: image) } else { Color(.secondarySystemGroupedBackground) }
+        }
+    }
+  }
+}
+
+/// iOS 17: only where the system shows the widget's background. In StandBy, on a tinted Home Screen
+/// or in the accented look the system's own colors stay.
+@available(iOSApplicationExtension 17.0, *)
+struct Skinned17: ViewModifier {
+  let look: Look?
+  let wide: Bool
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.showsWidgetContainerBackground) private var shows
+  @Environment(\.widgetRenderingMode) private var mode
+
+  func body(content: Content) -> some View {
+    let dark = scheme == .dark
+    let image = look?.scene(wide: wide, dark: dark)
+    let worn = shows && mode == .fullColor && image != nil
+    content
+      .modifier(Inked(ink: worn ? look?.ink(dark: dark) : nil))
+      .containerBackground(for: .widget) {
+        if worn, let image { SceneImage(image: image) } else { Color(.secondarySystemGroupedBackground) }
+      }
+  }
+}
+
+/// The ink on the content; light ink gets a faint shadow, for a bright flake behind a letter.
+struct Inked: ViewModifier {
+  let ink: Ink?
+  func body(content: Content) -> some View {
+    if let ink {
+      content
+        .foregroundStyle(ink.label)
+        .environment(\.widgetInk, ink)
+        .shadow(color: .black.opacity(ink.light ? 0.28 : 0), radius: 1, y: 0.5)
+    } else {
+      content
+    }
+  }
+}
+
 // MARK: Pieces
 
 extension Font {
@@ -197,12 +341,16 @@ struct Ring: View {
   let progress: Int
   let overtime: Bool
   var width: CGFloat = 9
+  @Environment(\.widgetInk) private var ink
   var body: some View {
     ZStack {
-      Circle().stroke(Color.secondary.opacity(0.18), lineWidth: width)
+      if let ink { Circle().fill(ink.veil).padding(width / 2) }
+      Circle().stroke(ink?.track ?? Color.secondary.opacity(0.18), lineWidth: width)
       Circle()
         .trim(from: 0, to: CGFloat(min(max(progress, 0), 100)) / 100)
-        .stroke(overtime ? Color.green : Color.blue, style: StrokeStyle(lineWidth: width, lineCap: .round))
+        .stroke(
+          overtime ? (ink?.overtime ?? Color.green) : (ink?.accent ?? Color.blue),
+          style: StrokeStyle(lineWidth: width, lineCap: .round))
         .rotationEffect(.degrees(-90))
     }
   }
@@ -218,11 +366,14 @@ struct Left: View {
 }
 
 extension View {
-  /// RTL Persian with Persian digits in the timers, on the artboards' cell color (white, #1C1C1E).
-  func shenavar() -> some View {
+  /// RTL Persian with Persian digits in the timers, on the artboards' cell color (white, #1C1C1E), or
+  /// in the skin ([scene]: the small widgets' square scene or the medium's wide one; the Lock Screen
+  /// has none).
+  func shenavar(scene: Bool? = nil) -> some View {
     let v = self
       .environment(\.layoutDirection, .rightToLeft)
       .environment(\.locale, Locale(identifier: "fa_IR"))
+    if let wide = scene { return AnyView(v.modifier(Skinned(wide: wide))) }
     if #available(iOSApplicationExtension 17.0, *) {
       return AnyView(v.containerBackground(Color(.secondarySystemGroupedBackground), for: .widget))
     }
@@ -235,11 +386,12 @@ extension View {
 struct Waiting: View {
   let signedIn: Bool
   var shared = true
+  @Environment(\.widgetInk) private var ink
   var body: some View {
     VStack(spacing: 6) {
       Image(systemName: shared ? "clock" : "exclamationmark.triangle")
         .font(.title2)
-        .foregroundStyle(shared ? Color.blue : Color.orange)
+        .foregroundStyle(shared ? (ink?.accent ?? Color.blue) : (ink?.deficit ?? Color.orange))
       Text(
         !shared
           ? "\u{200F}ویجت به داده‌های شناور دسترسی ندارد"
@@ -256,7 +408,7 @@ struct Waiting: View {
 struct TodaySmallWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "today-small", provider: Provider()) { e in
-      TodaySmallView(e: e).shenavar().widgetURL(e.lines.url("today"))
+      TodaySmallView(e: e).shenavar(scene: false).widgetURL(e.lines.url("today"))
     }
     .configurationDisplayName("امروز")
     .description("کارکرد امروز و ساعت رفتن")
@@ -293,7 +445,7 @@ struct TodaySmallView: View {
 struct TodayMediumWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "today-medium", provider: Provider()) { e in
-      TodayMediumView(e: e).shenavar().widgetURL(e.lines.url("today"))
+      TodayMediumView(e: e).shenavar(scene: true).widgetURL(e.lines.url("today"))
     }
     .configurationDisplayName("امروز، با یادداشت خروج")
     .description("ساعت رفتن، زمان مانده و تراز دوره")
@@ -303,6 +455,7 @@ struct TodayMediumWidget: Widget {
 
 struct TodayMediumView: View {
   let e: Entry
+  @Environment(\.widgetInk) private var ink
   var body: some View {
     let l = e.lines
     if !l.signedIn || !l.fresh(at: e.date) {
@@ -339,10 +492,10 @@ struct TodayMediumView: View {
             Link(destination: l.url("note_out")) {
               Text("یادداشت خروج")
                 .font(.vazir(13, .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(ink?.onButton ?? .white)
                 .padding(.horizontal, 12)
                 .frame(height: 34)
-                .background(Capsule().fill(Color.blue))
+                .background(Capsule().fill(ink?.button ?? Color.blue))
             }
           }
         }
@@ -360,6 +513,8 @@ struct Week: View {
   let label: String
   /// Smaller in the small widget, where seven 16 pt icons don't fit.
   var size: CGFloat = 16
+  @Environment(\.widgetInk) private var ink
+  @Environment(\.colorScheme) private var scheme
   var body: some View {
     HStack(spacing: size * 0.42) {
       ForEach(Array(codes.enumerated()), id: \.offset) { i, code in
@@ -367,12 +522,14 @@ struct Week: View {
           .frame(width: size, height: size)
           .overlay {
             if i == today && code != "today" {
-              Circle().stroke(Color.accentColor, lineWidth: 1.5).frame(width: size + 5, height: size + 5)
+              Circle().stroke(ink?.accent ?? Color.accentColor, lineWidth: 1.5).frame(width: size + 5, height: size + 5)
             }
           }
       }
     }
     .environment(\.layoutDirection, .rightToLeft)
+    // The status colors are the app's, never the skin's: light ink (a dark scene) takes their dark mode's.
+    .environment(\.colorScheme, ink.map { $0.light ? ColorScheme.dark : ColorScheme.light } ?? scheme)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(label)
   }
@@ -387,8 +544,8 @@ struct Week: View {
     case "remote": Image(systemName: "house.circle.fill").resizable().foregroundStyle(.white, .teal)
     case "missing": Image(systemName: "circle.dashed").resizable().foregroundStyle(.gray)
     case "today":
-      Circle().stroke(Color.accentColor, lineWidth: 2)
-        .overlay(Circle().fill(Color.accentColor).frame(width: 5, height: 5))
+      Circle().stroke(ink?.accent ?? Color.accentColor, lineWidth: 2)
+        .overlay(Circle().fill(ink?.accent ?? Color.accentColor).frame(width: 5, height: 5))
     case "off": Circle().fill(Color.secondary.opacity(0.25)).frame(width: 5, height: 5)
     default: Circle().fill(Color.gray.opacity(0.6)).frame(width: 5, height: 5)
     }
@@ -400,7 +557,7 @@ struct Week: View {
 struct BalanceWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "balance", provider: Provider()) { e in
-      BalanceView(e: e).shenavar().widgetURL(e.lines.url("balance"))
+      BalanceView(e: e).shenavar(scene: false).widgetURL(e.lines.url("balance"))
     }
     .configurationDisplayName("تراز دوره")
     .description("تراز دوره و روزهای مشکل‌دار")
@@ -410,6 +567,7 @@ struct BalanceWidget: Widget {
 
 struct BalanceView: View {
   let e: Entry
+  @Environment(\.widgetInk) private var ink
   var body: some View {
     let l = e.lines
     if !l.signedIn {
@@ -419,14 +577,17 @@ struct BalanceView: View {
         Text(l.periodLabel).font(.vazir(13)).foregroundStyle(.secondary)
         Text(l.balance)
           .font(.vazir(30, .bold))
-          .foregroundStyle(l.balanceTone == "deficit" ? Color.orange : (l.balanceTone == "overtime" ? Color.green : Color.primary))
+          .foregroundStyle(
+            l.balanceTone == "deficit"
+              ? (ink?.deficit ?? Color.orange)
+              : (l.balanceTone == "overtime" ? (ink?.overtime ?? Color.green) : (ink?.label ?? Color.primary)))
           .environment(\.layoutDirection, .leftToRight)
         // A period's balance stays true after the day it was read; the catch-up is today's.
         Text(l.fresh(at: e.date) ? l.catchUp : "\u{200F}شناور را باز کن تا امروز را ببینی")
           .font(.vazir(12))
           .foregroundStyle(.secondary)
           .lineLimit(2)
-        Text(l.problemsText).font(.vazir(12, .bold)).foregroundStyle(.orange).padding(.top, 2)
+        Text(l.problemsText).font(.vazir(12, .bold)).foregroundStyle(ink?.deficit ?? Color.orange).padding(.top, 2)
         if l.week.count == 7 && l.fresh(at: e.date) {
           Week(codes: l.week, today: l.weekToday, label: l.weekLabel, size: 12).padding(.top, 4)
         }

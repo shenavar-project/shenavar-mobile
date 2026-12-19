@@ -128,7 +128,13 @@ class _Body extends StatelessWidget {
     final t = Tokens.of(context);
     final s = AppScope.of(context);
     final d = detail.day;
-    final b = d.state.breakdown;
+    // The formula shown: a complete day's own, or what the balance counted for an incomplete past
+    // day from its whole pairs (asked 1405/09/25). A day counted whole for a late entry keeps its
+    // own formula, and says what the balance took beside it.
+    final partly = d.countedPartly;
+    final b = d.state.breakdown ?? (partly ? d.state.counted : null);
+    final whole = d.lateAbsent ? d.state.counted : null;
+    final policy = detail.policy;
     final live = detail.punches.where((p) => p.status != Approval.rejected).toList();
     final notedIn = detail.noted.where((p) => p.isIn).firstOrNull;
     final notedOut = detail.noted.where((p) => !p.isIn).firstOrNull;
@@ -140,7 +146,18 @@ class _Body extends StatelessWidget {
       if (d.state.off) return (dayTone(d), d.holiday ?? kindText(d.kind));
       if (d.state.dailyLeave) return (Tone.leave, 'مرخصی ${wholeDayName(d.leave, es: s.status?.es ?? false)} · کل روز');
       if (d.noted && noSystem) return (Tone.remoteNoted, 'از ساعت‌های یادداشت‌شده · در سامانه نیست');
-      if (d.state.incomplete) return (Tone.none, reasonText(d.state.reason));
+      // Entered after the core start: until a leave, the balance takes the whole day.
+      if (whole != null) return (Tone.coreDeficit, 'در تراز: ${resultText(whole.result)}، تا مرخصی بگیری');
+      if (d.state.incomplete) {
+        final what = reasonText(d.state.reason, d.unpaired);
+        if (!partly || b == null) return (Tone.none, what);
+        // The headline already says what is missing: this line says what the balance took.
+        final taken = 'در تراز: ${resultText(b.result)}';
+        return (
+          Tone.none,
+          d.state.reason == 'invalid_leave' ? '$taken، بدون این مرخصی' : '$taken، فقط با جفت‌های کامل',
+        );
+      }
       if (d.state.future) return (Tone.hidden, 'هنوز نرسیده');
       // A complete work day with nothing punched: the core charged the whole day.
       if (d.state.complete && live.isEmpty && !hasNotes) {
@@ -164,12 +181,69 @@ class _Body extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('${longDate(d.jalali, d.weekday)} · ${kindText(d.kind)}', style: Type.sub(t)),
-            Text(dayResult(d, es: s.status?.es ?? false), style: Type.body(t, size: 28, w: FontWeight.w800).copyWith(height: 1.35)),
+            Text(
+              dayResult(d, es: s.status?.es ?? false),
+              style: Type.body(t, size: 28, w: FontWeight.w800).copyWith(height: 1.35),
+            ),
             if (srcTone != Tone.hidden || source.isNotEmpty) St(srcTone, source),
           ],
         ),
       ),
     ];
+
+    // Two entries without an exit, or two exits without an entry: the system likely recorded one
+    // the wrong way round; it is corrected there (report 1405/09/25).
+    final wrongSide = wrongSideText(d.unpaired);
+    if (wrongSide != null) {
+      children.add(
+        Section(
+          sheet: true,
+          cap: 'جهت یک تردد',
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(color: t.sheetCell, borderRadius: BorderRadius.circular(22)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(CupertinoIcons.arrow_right_arrow_left, size: 18, color: t.orange),
+                const SizedBox(width: 10),
+                Expanded(child: Text(wrongSide, style: Type.note(t))),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // An entry after the core start needs a leave reaching it (asked 1405/09/25).
+    if (d.lateEntry && d.firstIn != null) {
+      final core = clock(policy.coreStart);
+      final needs = lateNeeds(d, policy, hourly: lateTakesHourly(d, policy, s.status));
+      children.add(
+        Section(
+          sheet: true,
+          cap: 'ورود بعد از $core',
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(color: t.sheetCell, borderRadius: BorderRadius.circular(22)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'ورودت ${clock(d.firstIn!)} بود. ورود بعد از $core یعنی این روز مرخصی می‌خواهد.'
+                  '${needs.isEmpty ? '' : ' $needs'}',
+                  style: Type.note(t),
+                ),
+                if (s.status?.canSubmit != false) ...[
+                  const SizedBox(height: 10),
+                  Btn('درخواست مرخصی…', primary: true, onTap: () => openLateLeave(context, d, policy)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     // Noted times: shown, changed, forgotten; and sent to the system only through the confirm sheet.
     if (hasNotes || (detail.canNote && !detail.noteReadonly && d.workday && !d.state.future)) {
@@ -350,11 +424,15 @@ class _Body extends StatelessWidget {
     }
 
     if (b != null) {
-      final p = detail.policy;
+      final p = policy;
       final first = d.firstIn, last = d.lastOut;
       String neg(int m) => m == 0 ? span(0) : '−${span(m)}';
       final rows = <(String, String, bool)>[
-        (first != null && last != null ? 'حضور (${clock(first)} تا ${clock(last)})' : 'حضور', span(b.presence), false),
+        (
+          !partly && first != null && last != null ? 'حضور (${clock(first)} تا ${clock(last)})' : 'حضور',
+          span(b.presence),
+          false,
+        ),
         if (b.leave > 0) ('مرخصی', '+${span(b.leave)}', false),
         if (b.bridged > 0) ('فاصله‌ی کوتاه، حضور حساب شد', '+${span(b.bridged)}', false),
         if (b.outside > 0)
@@ -364,7 +442,8 @@ class _Body extends StatelessWidget {
         ('کارکرد', span(b.worked), false),
         ('لازم', span(p.required), false),
         if (b.doubled > 0) ('کسری ساعت ثابت، دو برابر', '+${span(b.doubled)}', false),
-        ('نتیجه', resultText(b.result), true),
+        (partly ? 'در تراز، تا کامل شود' : 'نتیجه', resultText(b.result), true),
+        if (whole != null) ('در تراز، تا مرخصی بگیری', resultText(whole.result), true),
       ];
       final sys = detail.system;
       final sysKnown = sys != null && (sys.presence > 0 || sys.deficit > 0 || sys.overtime > 0 || sys.leave > 0);
@@ -375,6 +454,11 @@ class _Body extends StatelessWidget {
           cap: 'محاسبه',
           foot: d.state.reason == 'invalid_leave' || detail.day.issues.contains('invalid_leave')
               ? 'مرخصی ساعتی حساب نشد: مرخصی صبح فقط از ${clock(p.floatStart)} تا ساعت ورود معتبر است.'
+              : partly
+              ? '${missingText(d.unpaired) ?? 'یک تردد جفت ندارد'}؛ تا درست شود، فقط جفت‌های کامل حساب می‌شوند: '
+                    'ترددی که جفت ندارد چیزی اضافه نمی‌کند و تأخیر و تعجیل حدس زده نمی‌شود.'
+              : whole != null
+              ? '«نتیجه» حساب خود روز است؛ تا مرخصی نگیری، تراز کل روز را کسری می‌گذارد.'
               : null,
           child: Group(
             sheet: true,
@@ -498,7 +582,7 @@ class _Timeline extends StatelessWidget {
           builder: (context, v, _) => SizedBox(
             height: 78,
             child: CustomPaint(
-              painter: _TimelinePainter(
+              painter: TimelinePainter(
                 t: t,
                 from: from,
                 to: to,
@@ -539,8 +623,10 @@ class _Timeline extends StatelessWidget {
   }
 }
 
-class _TimelinePainter extends CustomPainter {
-  _TimelinePainter({
+/// The day panel's bar, drawn from spans (minutes); «امتحان کن» (`simulator.dart`) draws its imagined day
+/// with it too.
+class TimelinePainter extends CustomPainter {
+  TimelinePainter({
     required this.t,
     required this.from,
     required this.to,
@@ -666,7 +752,7 @@ class _TimelinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TimelinePainter o) => o.reveal != reveal || o.t != t || o.spans != spans;
+  bool shouldRepaint(TimelinePainter o) => o.reveal != reveal || o.t != t || o.spans != spans;
 }
 
 /// The same day, as a sheet over any screen (Problems' «نمایش روز»).

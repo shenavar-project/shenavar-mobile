@@ -85,3 +85,19 @@ const weekLetters = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
 /// 0 for Saturday … 6 for Friday.
 int weekColumn(String w) => weekdays.indexOf(w).clamp(0, 6);
+
+/// Text folded for search (the desktop's `pages::leaves::fold`): ASCII digits, one spelling of ی
+/// and ک, no half-spaces, lower case, single spaces. «۰۸:۳۰», «08:30» and «٠٨:٣٠» fold the same.
+String fold(String s) =>
+    latin(s)
+        .replaceAll('‌', '')
+        .replaceAll(RegExp('[يى]'), 'ی')
+        .replaceAll('ك', 'ک')
+        .replaceAll('ة', 'ه')
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .join(' ');
+
+/// Whether every word of [query] (folded) is in [hay] (already folded).
+bool foldMatches(String hay, String query) => fold(query).split(' ').every(hay.contains);

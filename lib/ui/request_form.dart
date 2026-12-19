@@ -38,6 +38,27 @@ extension ReqKindText on ReqKind {
   };
 }
 
+/// A day entered after the core start needs a leave reaching the entry (1405/09/25): the hourly
+/// one from the floating start to the entry when it fits the cap and the system files hourly
+/// leaves, else a whole day.
+bool lateTakesHourly(DaySummary d, Policy p, Status? s) {
+  final first = d.firstIn;
+  return first != null &&
+      first > p.floatStart &&
+      p.hourlyFits(first - p.floatStart) &&
+      offeredKinds(s).contains(ReqKind.hourly);
+}
+
+/// The form for a late entry's leave, filled as [lateTakesHourly] says; the user may still pick
+/// another kind there.
+Future<void> openLateLeave(BuildContext context, DaySummary d, Policy p) {
+  final s = AppScope.read(context).status;
+  if (lateTakesHourly(d, p, s)) {
+    return openRequestForm(context, kind: ReqKind.hourly, day: d, from: p.floatStart, to: d.firstIn);
+  }
+  return openRequestForm(context, kind: ReqKind.wholeDay, day: d);
+}
+
 /// The kinds the connected system files, in the menus' order.
 List<ReqKind> offeredKinds(Status? s) {
   final leaves = s?.offeredLeaves ?? const [];
@@ -52,13 +73,16 @@ List<ReqKind> offeredKinds(Status? s) {
 
 /// The form. `editing` is a pending request it stands in for: the result goes as the system's own
 /// edit where it has one (`can_modify`, leaves and missions), else as the new request and then the
-/// old one withdrawn, once the new one is in.
+/// old one withdrawn, once the new one is in. [from] and [to] fill an hourly request's times (a late
+/// entry's leave, from the floating start to the entry).
 Future<void> openRequestForm(
   BuildContext context, {
   ReqKind kind = ReqKind.hourly,
   DaySummary? day,
   bool? punchIn,
   int? at,
+  int? from,
+  int? to,
   String? leaveKind,
   Request? editing,
   JDate? editingDay,
@@ -71,6 +95,8 @@ Future<void> openRequestForm(
       day: day,
       punchIn: punchIn,
       at: at,
+      from: from,
+      to: to,
       leaveKind: leaveKind,
       editing: editing,
       editingDay: editingDay,
@@ -85,6 +111,8 @@ class _RequestForm extends StatefulWidget {
     this.day,
     this.punchIn,
     this.at,
+    this.from,
+    this.to,
     this.leaveKind,
     this.editing,
     this.editingDay,
@@ -93,7 +121,7 @@ class _RequestForm extends StatefulWidget {
   final ReqKind kind;
   final DaySummary? day;
   final bool? punchIn;
-  final int? at;
+  final int? at, from, to;
   final String? leaveKind;
   final Request? editing;
   final JDate? editingDay;
@@ -128,6 +156,8 @@ class _RequestFormState extends State<_RequestForm> {
       _from = 1020;
       _to = 1140;
     }
+    if (widget.from != null) _from = widget.from!;
+    if (widget.to != null) _to = widget.to!;
   }
 
   @override
@@ -423,6 +453,12 @@ class _RequestFormState extends State<_RequestForm> {
       ReqKind.hourly ||
       ReqKind.overtime ||
       ReqKind.mission when _to <= _from => (Tone.bad, 'ساعت پایان باید بعد از شروع باشد', 'ساعت‌ها را درست کن.'),
+      // Longer than the hourly cap (asked 1405/09/25): only a warning, the system decides.
+      ReqKind.hourly when !policy.hourlyFits(_to - _from) => (
+        Tone.wait,
+        'مرخصی ساعتی · ${span(_to - _from)}',
+        'بیشتر از ${span(policy.hourlyLeaveMax)}، سقف مرخصی ساعتی است و سامانه شاید نپذیرد. برای بیشتر، مرخصی روزانه بگیر.',
+      ),
       ReqKind.hourly when _to >= policy.floatEnd => (
         Tone.ok,
         'مرخصی عصر · ${span(_to - _from)}',

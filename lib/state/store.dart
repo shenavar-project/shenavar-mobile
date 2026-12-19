@@ -17,9 +17,22 @@ import '../data/core.dart' show Core;
 import '../data/models.dart';
 import '../data/update.dart';
 import '../theme/tokens.dart' show Tone;
+import '../theme/widget_scenes.dart';
 import '../ui/words.dart' show dayTone;
 import 'prefs.dart';
 import '../version.dart';
+
+/// The profile's dot (asked 1405/09/28): online (green), offline (an empty ring), or «مزاحم نشو» (red).
+enum Presence {
+  online('به سامانه وصلی'),
+  offline('به سامانه وصل نیستی'),
+  quiet('مزاحم نشو روشن است');
+
+  const Presence(this.words);
+
+  /// What it says, for a screen reader and the profile sheet.
+  final String words;
+}
 
 /// The period [by] months after [p] (before, when negative), across years: the desktop's
 /// `shift_month`.
@@ -82,6 +95,51 @@ class Store extends ChangeNotifier {
   /// The phone was shaken while the app was in front (native, `shake`): «گزارش مشکل».
   final shakes = ValueNotifier<int>(0);
 
+  /// The phone's own Do Not Disturb is on: Android's interruption filter (`device_quiet`, and
+  /// `quiet` when it changes). iOS tells an app its Focus only with a capability it doesn't have.
+  bool deviceQuiet = false;
+
+  /// The profile's dot: red with «مزاحم نشو» (Shenavar's or the phone's), green while the system
+  /// answered the last call that went to it, else an empty ring.
+  Presence get presence {
+    if (status?.doNotDisturb == true || deviceQuiet) return Presence.quiet;
+    if (signedIn && status?.reachable == true) return Presence.online;
+    return Presence.offline;
+  }
+
+  Timer? _pinger;
+
+  /// Every five minutes while the app is in front, whether the system answers (between syncs,
+  /// which say so too). Stopped while the app is away ([away]).
+  void _keepPinging() {
+    _pinger?.cancel();
+    _pinger = Timer.periodic(const Duration(minutes: 5), (_) => ping());
+  }
+
+  /// The app left the screen: no pings until it's back.
+  void away() {
+    _pinger?.cancel();
+    _pinger = null;
+  }
+
+  /// Asks the system whether it answers (`ping`), for the dot; quiet when it doesn't.
+  Future<void> ping() async {
+    if (!signedIn || syncing || !Prefs.instance.disclaimerOk) return;
+    try {
+      status = await api.ping();
+      notifyListeners();
+    } on ApiError {
+      // The dot keeps what it showed.
+    }
+  }
+
+  /// «مزاحم نشو» on or off: the core keeps it (this phone's only); the reminders follow.
+  Future<void> setDoNotDisturb(bool on) async {
+    status = await api.set('set_do_not_disturb', {'on': on});
+    notifyListeners();
+    scheduleReminders();
+  }
+
   Month? monthOf((int, int) p) => _months[p];
   Month? get current => period == null ? null : _months[period!];
 
@@ -95,6 +153,10 @@ class Store extends ChangeNotifier {
 
   Future<void> boot() async {
     await Prefs.instance.load();
+    // The widgets in the skin: sent now if they have another's, then after each change of the skin
+    // or «ابزارک‌ها با سبک».
+    Prefs.instance.addListener(_sceneSoon);
+    _sceneSoon();
     final saved = await _readSession();
     final persona = saved?['persona'] as String?;
     api = ShenavarApi(persona: persona);
@@ -104,6 +166,8 @@ class Store extends ChangeNotifier {
       if (persona != null) s = await api.login(persona, 'demo');
       status = s;
       signedIn = s.loggedIn;
+      // Accepted in the core's config but not in prefs (prefs lost): take the core's word.
+      if (s.disclaimerAccepted && !Prefs.instance.disclaimerOk) Prefs.instance.disclaimer = disclaimerRevision;
       if (signedIn) {
         await load();
         if (persona == null) refresh();
@@ -119,7 +183,13 @@ class Store extends ChangeNotifier {
     _platform.setMethodCallHandler((call) async {
       if (call.method == 'launch') await _launch(call.arguments as String?);
       if (call.method == 'shake') shakes.value++;
+      if (call.method == 'quiet') {
+        deviceQuiet = call.arguments == true;
+        notifyListeners();
+      }
     });
+    deviceQuiet = await _platform.invokeMethod<bool>('device_quiet').catchError((_) => false) ?? false;
+    _keepPinging();
     _launch(await _platform.invokeMethod<String>('launch').catchError((_) => null));
   }
 
@@ -259,9 +329,25 @@ class Store extends ChangeNotifier {
     if (!_months.containsKey(p)) await loadMonth(p);
   }
 
-  /// Pull to refresh, opening the app, coming back to it: the core reads the system again.
+  /// The disclaimer accepted (`lib/ui/disclaimer.dart`): kept in prefs and in the core's config,
+  /// then what waited for it (the first sync, the reminders) goes ahead.
+  Future<void> acceptDisclaimer() async {
+    Prefs.instance.disclaimer = disclaimerRevision;
+    try {
+      status = await api.set('accept_disclaimer', {'revision': disclaimerRevision});
+    } on ApiError {
+      // Prefs keep it; the core's copy is only for a phone whose prefs are lost.
+    }
+    notifyListeners();
+    scheduleReminders();
+    _publishWidget();
+    if (signedIn && !api.isDemo) unawaited(refresh());
+  }
+
+  /// Pull to refresh, opening the app, coming back to it: the core reads the system again. Not
+  /// before the disclaimer is accepted.
   Future<void> refresh() async {
-    if (syncing || !signedIn) return;
+    if (syncing || !signedIn || !Prefs.instance.disclaimerOk) return;
     syncing = true;
     _lastRefresh = DateTime.now();
     notifyListeners();
@@ -270,6 +356,12 @@ class Store extends ChangeNotifier {
       await _reload();
     } on ApiError catch (e) {
       error = e.message;
+      // The failure may have been the network's: the status says so, for the dot.
+      try {
+        status = await api.status();
+      } on ApiError {
+        // Kept as it was.
+      }
     } finally {
       syncing = false;
       notifyListeners();
@@ -347,6 +439,17 @@ class Store extends ChangeNotifier {
   void resumed() {
     // At most every 6 hours (the updater keeps its own time).
     unawaited(updater.check());
+    _keepPinging();
+    // The phone's Do Not Disturb may have changed while away (the broadcast isn't heard then).
+    _platform
+        .invokeMethod<bool>('device_quiet')
+        .then((v) {
+          if (v != null && v != deviceQuiet) {
+            deviceQuiet = v;
+            notifyListeners();
+          }
+        })
+        .catchError((_) {});
     final last = _lastRefresh;
     if (last != null && DateTime.now().difference(last) < const Duration(minutes: 1)) return;
     refresh();
@@ -357,15 +460,22 @@ class Store extends ChangeNotifier {
       await _platform.invokeMethod<bool>('notify_permission').catchError((_) => false) ?? false;
 
   /// The leave-time notifications, scheduled on the phone from Today's figures: at the leave
-  /// time, and the heads-up before it. Replaced after every load; none while switched off. They
-  /// only tell: nothing is noted or sent from them.
+  /// time, and the heads-up before it. Replaced after every load; none while switched off or
+  /// while «مزاحم نشو» is on. They only tell: nothing is noted or sent from them.
   void scheduleReminders() {
     if (!(Platform.isAndroid || Platform.isIOS)) return;
     final st = status, t = today;
     final items = <Map<String, Object?>>[];
     final sound = st == null ? 'punch' : soundOf(st);
     // Not from the demo: its day runs on the mock's clock, so its leave time isn't today's.
-    if (signedIn && !api.isDemo && st != null && st.notifications && t != null && t.exit.state == 'leave_at') {
+    if (signedIn &&
+        !api.isDemo &&
+        Prefs.instance.disclaimerOk &&
+        st != null &&
+        st.notifications &&
+        !st.doNotDisturb &&
+        t != null &&
+        t.exit.state == 'leave_at') {
       final at = DateTime.now().add(Duration(minutes: t.exit.inMinutes ?? 0));
       final leave = clock(t.exit.at!);
       if (t.exit.inMinutes! > 0) {
@@ -421,6 +531,9 @@ class Store extends ChangeNotifier {
     }
     if (action == null || !signedIn) return;
     switch (action) {
+      // Nothing is noted behind the disclaimer (1405/09/25): the app opens on it instead.
+      case 'note_in' || 'note_out' when !Prefs.instance.disclaimerOk:
+        toast.value = 'اول متن شناور را بخوان و بپذیر.';
       case 'note_in' || 'note_out':
         // A widget's «یادداشت خروج» or the icon's quick actions: the tray's checks, kept on the phone.
         tab.value = 0;
@@ -449,7 +562,9 @@ class Store extends ChangeNotifier {
     // without the countdown (that clock isn't the phone's).
     final demo = api.isDemo;
     String mark(String s) => demo ? 'نمایشی · $s' : s;
-    if (!signedIn || t == null) {
+    // Until the disclaimer is accepted the widgets show nothing of the day, as signed out: a tap
+    // opens the app, on the disclaimer.
+    if (!signedIn || t == null || !Prefs.instance.disclaimerOk) {
       v = {'signed_in': false};
     } else {
       final required = status?.policy.required ?? 540;
@@ -518,6 +633,53 @@ class Store extends ChangeNotifier {
       };
     }
     _platform.invokeMethod('widget', v).catchError((_) => null);
+  }
+
+  /// The skin the widgets should wear: the skin, unless it's the default or «ابزارک‌ها با سبک» is off.
+  String get _sceneSkin {
+    final p = Prefs.instance;
+    return p.widgetSkin && hasScene(p.skin) ? p.skin : 'default';
+  }
+
+  Timer? _sceneTimer;
+  Future<void> _sceneJob = Future.value();
+
+  /// After a short pause, so going through the skins in «ظاهر» paints only the one kept.
+  void _sceneSoon() {
+    if (!(Platform.isAndroid || Platform.isIOS)) return;
+    if (Prefs.instance.widgetScene == '$_sceneSkin|$sceneRevision') return;
+    _sceneTimer?.cancel();
+    _sceneTimer = Timer(
+      const Duration(milliseconds: 700),
+      () => _sceneJob = _sceneJob.then((_) => publishWidgetScene()),
+    );
+  }
+
+  /// The home-screen widgets' scenes (`theme/widget_scenes.dart`): the skin's, square and wide, light
+  /// and dark, as PNGs, and the colors to write in over each; or the default's plain look. The
+  /// native side keeps them and only shows them. One at a time ([_sceneJob]); skipped when the
+  /// widgets already have this skin's.
+  Future<void> publishWidgetScene() async {
+    final p = Prefs.instance;
+    final skin = _sceneSkin;
+    final key = '$skin|$sceneRevision';
+    if (p.widgetScene == key) return;
+    final Map<String, Object> v;
+    if (skin == 'default') {
+      v = {'skin': 'default'};
+    } else {
+      v = {
+        'skin': skin,
+        'small_light': await renderWidgetScene(skin, false, wide: false),
+        'small_dark': await renderWidgetScene(skin, true, wide: false),
+        'wide_light': await renderWidgetScene(skin, false, wide: true),
+        'wide_dark': await renderWidgetScene(skin, true, wide: true),
+        'light': widgetLook(skin, false).toMap(),
+        'dark': widgetLook(skin, true).toMap(),
+      };
+    }
+    final ok = await _platform.invokeMethod<bool>('widget_scene', v).catchError((_) => false);
+    if (ok == true) p.widgetScene = key;
   }
 
   /// This week's days, Saturday first, from the periods loaded: each day's status as the calendar

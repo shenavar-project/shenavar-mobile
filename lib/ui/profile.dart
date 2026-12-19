@@ -19,7 +19,9 @@ import 'look.dart';
 import 'settings.dart';
 import 'widgets.dart';
 
-/// The avatar: the user's initials on glass, with a dot while the guide was never opened.
+/// The avatar: the user's initials on glass, with a dot while the guide was never opened, and
+/// the presence dot at its foot (asked 1405/09/28): green online, an empty ring offline, red with
+/// «مزاحم نشو».
 class ProfileButton extends StatelessWidget {
   const ProfileButton({super.key});
 
@@ -28,14 +30,16 @@ class ProfileButton extends StatelessWidget {
     final s = AppScope.of(context);
     final t = Tokens.of(context);
     final unread = PrefsScope.of(context).notesRead.isEmpty;
+    final presence = s.presence;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         GlassButton(
-          label: 'پروفایل، راهنما و تنظیمات',
+          label: 'پروفایل، راهنما و تنظیمات، ${presence.words}',
           onTap: () => openProfile(context),
           child: Text(s.status?.initials ?? '؟'),
         ),
+        PositionedDirectional(bottom: 0, end: 0, child: IgnorePointer(child: PresenceDot(presence))),
         PositionedDirectional(
           top: 1,
           end: 1,
@@ -57,6 +61,48 @@ class ProfileButton extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The presence dot, ringed in the page's color so it reads on any skin: the status colors
+/// (approved green, rejected red), never the skin's; offline, an empty ring. A change grows the new
+/// one in place of the old.
+class PresenceDot extends StatelessWidget {
+  const PresenceDot(this.presence, {super.key, this.size = 12});
+  final Presence presence;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final fill = switch (presence) {
+      Presence.online => t.green,
+      Presence.quiet => t.red,
+      Presence.offline => null,
+    };
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 280),
+      switchInCurve: Curves.easeOutBack,
+      switchOutCurve: Curves.easeIn,
+      transitionBuilder: (child, a) => ScaleTransition(
+        scale: a,
+        child: FadeTransition(opacity: a, child: child),
+      ),
+      child: Container(
+        key: ValueKey(presence),
+        width: size,
+        height: size,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(color: t.bg, shape: BoxShape.circle),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: fill,
+            shape: BoxShape.circle,
+            border: fill == null ? Border.all(color: t.label2, width: 1.4) : null,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -121,6 +167,34 @@ class _ProfileSheet extends StatelessWidget {
             children: [
               GRow(
                 dense: true,
+                leading: Row(
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(7)),
+                      alignment: Alignment.center,
+                      child: PresenceDot(s.presence, size: 16),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Stacked('مزاحم نشو', _presenceNote(s))),
+                  ],
+                ),
+                trailing: Toggle(
+                  value: s.status?.doNotDisturb ?? false,
+                  label: 'مزاحم نشو',
+                  onChanged: s.status == null ? null : (v) => s.setDoNotDisturb(v),
+                ),
+              ),
+            ],
+          ),
+        ),
+        step(
+          Group(
+            sheet: true,
+            children: [
+              GRow(
+                dense: true,
                 leading: _Label(CupertinoIcons.question, t.purple, 'راهنما'),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -175,6 +249,16 @@ class _ProfileSheet extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Under «مزاحم نشو»: what the dot says now, and why.
+String _presenceNote(Store s) {
+  if (s.status?.doNotDisturb == true) return 'یادآوری‌های شناور نمی‌آیند.';
+  if (s.deviceQuiet) return 'مزاحم نشوی گوشی روشن است.';
+  return switch (s.presence) {
+    Presence.online => 'به سامانه وصلی.',
+    _ => 'به سامانه وصل نیستی؛ فقط از شبکه‌ی اداره جواب می‌دهد.',
+  };
 }
 
 class _Label extends StatelessWidget {

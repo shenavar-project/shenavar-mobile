@@ -1,6 +1,8 @@
 /// تقویم (artboards 2 and 3): the period's month with a dot and the hours on every day; a day
 /// tapped folds the month into its week and raises the day's glass panel (timeline, formula,
 /// the system's own figure, requests). «ثبت سریع» asks the core for the period's missing times.
+/// The switch beside the headline shows the same days as a table instead (`calendar_table.dart`,
+/// the desktop's sheet), kept in this phone's prefs.
 library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -13,6 +15,7 @@ import '../state/store.dart';
 import '../state/prefs.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import 'calendar_table.dart';
 import 'day_panel.dart';
 import 'forms.dart' show push;
 import 'profile.dart';
@@ -38,6 +41,11 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
   int _weekDir = 1;
   bool _quick = false;
 
+  /// The table's search and filter: kept while the calendar is open, so switching layouts, periods
+  /// or going to a day and back don't lose them (the desktop's).
+  final _search = TextEditingController();
+  DayFilter _filter = DayFilter.all;
+
   void _open(DaySummary d) {
     HapticFeedback.selectionClick();
     setState(() => _sel = d);
@@ -57,6 +65,7 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    _search.dispose();
     _panel.dispose();
     Shell.chrome.value = true;
     super.dispose();
@@ -143,30 +152,52 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
     final top = MediaQuery.paddingOf(context).top;
     final open = _sel != null;
     final problems = m?.days.where((d) => d.issues.any((i) => i != 'pending_request')).length ?? 0;
+    final prefs = PrefsScope.of(context);
 
     final month = TabPage(
       title: 'تقویم',
       gap: 16,
       headerLines: [
-        if (m != null) ...[
-          Text('${periodTitle(m.month.year, m.month.month)} · ${_range(m)}', style: Type.sub(t)),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: problems == 0 ? 'همه‌ی روزها مرتب است · تراز ' : '${fa(problems)} روز مشکل‌دار · تراز '),
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.baseline,
-                  baseline: TextBaseline.alphabetic,
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(balance(m.totals.balance), style: Type.body(t, size: 20, w: FontWeight.w700)),
-                  ),
+        if (m != null)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${periodTitle(m.month.year, m.month.month)} · ${_range(m)}', style: Type.sub(t)),
+                    const SizedBox(height: 2),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: problems == 0
+                                ? 'همه‌ی روزها مرتب است · تراز '
+                                : '${fa(problems)} روز مشکل‌دار · تراز ',
+                          ),
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.baseline,
+                            baseline: TextBaseline.alphabetic,
+                            child: Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: Text(balance(m.totals.balance), style: Type.body(t, size: 20, w: FontWeight.w700)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      style: Type.body(t, size: 20, w: FontWeight.w700).copyWith(height: 1.5),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            style: Type.body(t, size: 20, w: FontWeight.w700).copyWith(height: 1.5),
+              ),
+              const SizedBox(width: 10),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: LayoutSwitch(table: prefs.calendarTable, onChanged: (v) => prefs.calendarTable = v),
+              ),
+            ],
           ),
-        ],
       ],
       lead: Row(
         mainAxisSize: MainAxisSize.min,
@@ -271,7 +302,41 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
                         ? const Problem('این دوره هنوز خوانده نشده؛ برای خواندنش، صفحه را پایین بکش.')
                         : const Loading(),
                   )
-                : _MonthGrid(key: ValueKey(p), month: m, onTap: _open, onLong: (d) => _menu(context, d)),
+                : KeyedSubtree(
+                    key: ValueKey(p),
+                    // The two layouts trade places in a cross-fade, the one coming in rising a little.
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 320),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      layoutBuilder: (current, previous) =>
+                          Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
+                      transitionBuilder: (child, a) => FadeTransition(
+                        opacity: a,
+                        child: ScaleTransition(
+                          scale: Tween(begin: .97, end: 1.0).animate(a),
+                          alignment: Alignment.topCenter,
+                          child: child,
+                        ),
+                      ),
+                      child: prefs.calendarTable
+                          ? CalendarTable(
+                              key: const ValueKey('table'),
+                              month: m,
+                              search: _search,
+                              filter: _filter,
+                              onFilter: (f) => setState(() => _filter = f),
+                              onTap: _open,
+                              onLong: (d) => _menu(context, d),
+                            )
+                          : _MonthGrid(
+                              key: const ValueKey('grid'),
+                              month: m,
+                              onTap: _open,
+                              onLong: (d) => _menu(context, d),
+                            ),
+                    ),
+                  ),
           ),
         ),
         if (m != null) Foot(_foot(m)),
@@ -374,14 +439,9 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
   }
 
   String _foot(Month m) {
-    final bad = m.days.where((d) => d.state.incomplete && !d.isToday && d.workday).toList();
-    final names = bad.take(3).map((d) => dayMonth(d.jalali)).join('، ');
-    final lead = bad.isEmpty
-        ? ''
-        : bad.length == 1
-        ? '$names ناقص است و حساب نشده. '
-        : '$names${bad.length > 3 ? ' و ${fa(bad.length - 3)} روز دیگر' : ''} ناقص‌اند و حساب نشده‌اند. ';
-    return '$leadروزی را بزن تا جزئیاتش زیر تقویم باز شود؛ نگهش داری، درخواست‌ها می‌آیند.';
+    final unsettled = unsettledText(m, AppScope.read(context).status?.policy ?? const Policy());
+    final table = PrefsScope.of(context).calendarTable;
+    return '${unsettled == null ? '' : '$unsettled '}${table ? 'ردیفی' : 'روزی'} را بزن تا جزئیاتش زیر تقویم باز شود؛ نگهش داری، درخواست‌ها می‌آیند.';
   }
 }
 

@@ -10,6 +10,7 @@ import 'state/store.dart';
 import 'theme/skins.dart';
 import 'theme/tokens.dart';
 import 'ui/brand.dart';
+import 'ui/disclaimer.dart';
 import 'ui/intro.dart';
 import 'theme/app_icons.dart';
 import 'ui/lock.dart';
@@ -51,7 +52,10 @@ class _ShenavarAppState extends State<ShenavarApp> {
         _away = null;
         widget.store.resumed();
       },
-      onHide: () => _away ??= DateTime.now(),
+      onHide: () {
+        _away ??= DateTime.now();
+        widget.store.away();
+      },
     );
     widget.store.shakes.addListener(_shaken);
   }
@@ -184,10 +188,13 @@ class _Root extends StatelessWidget {
     final t = Tokens.of(context);
     final Widget page = s.booting || !prefs.loaded
         ? ColoredBox(key: const ValueKey('boot'), color: t.bg, child: const SizedBox.expand())
+        : !prefs.introSeen && !s.signedIn
+        ? const IntroPage(key: ValueKey('intro'))
+        // The disclaimer before anything else (1405/09/25): the login, or the tabs.
+        : !prefs.disclaimerOk
+        ? const DisclaimerPage(key: ValueKey('disclaimer'))
         : s.signedIn
         ? const Shell(key: ValueKey('shell'))
-        : !prefs.introSeen
-        ? const IntroPage(key: ValueKey('intro'))
         : const LoginPage(key: ValueKey('login'));
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 520),

@@ -56,6 +56,9 @@ class ShenavarApi {
   }
 
   Future<Status> sync() => _s(call('sync'));
+
+  /// Whether the system answers now, without signing in (the profile's dot, between syncs).
+  Future<Status> ping() => _s(call('ping'));
   Future<Today> today() async => Today.fromJson(await call('today') as Json);
   Future<Month> month(int year, int month) async =>
       Month.fromJson(await call('month', {'year': year, 'month': month}) as Json);
@@ -69,6 +72,10 @@ class ShenavarApi {
   Future<Json> rules() async => await call('rules') as Json;
   Future<Json> setRules(Json rules) async => await call('set_rules', {'rules': rules}) as Json;
   Future<Json> help() async => await call('help') as Json;
+
+  /// An imagined day today (`simulate_day`): `{stays: [{start, end}], leaves: [{start, end}],
+  /// whole_day: {type}}`. Nothing is stored or sent.
+  Future<SimDay> simulateDay(Json day) async => SimDay.fromJson(await call('simulate_day', {'day': day}) as Json);
 
   /// What a batch would do once in the system (the confirm sheet, before sending).
   Future<Preview> preview(List<Request> requests, {bool strict = false}) async => Preview.fromJson(

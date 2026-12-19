@@ -140,17 +140,27 @@ class Leave {
 }
 
 /// future, in_progress, off, daily_leave, complete (with its breakdown), incomplete (with a
-/// reason: no_punches, unpaired_punch, invalid_leave), unknown.
+/// reason: no_punches, unpaired_punch, invalid_leave), unknown. On a past problem day, [counted]
+/// is what the balance counts for it.
 class DayState {
-  const DayState(this.state, {this.breakdown, this.reason});
+  const DayState(this.state, {this.breakdown, this.reason, this.counted});
   factory DayState.fromJson(Json j) => DayState(
     (j['state'] as String?) ?? 'unknown',
     breakdown: j['breakdown'] == null ? null : Breakdown.fromJson(j['breakdown'] as Json),
     reason: j['reason'] as String?,
+    counted: j['counted'] is Json ? Breakdown.fromJson(j['counted'] as Json) : null,
   );
   final String state;
   final Breakdown? breakdown;
   final String? reason;
+
+  /// What the balance counts for a past problem day in place of its own figure (asked
+  /// 1405/09/25): an incomplete day's whole pairs, or the day without the leave that doesn't fit;
+  /// a day entered after the core start, the whole day until a leave ([DaySummary.lateAbsent]).
+  final Breakdown? counted;
+
+  /// The figure the balance counts for the day: [counted], else a complete day's own.
+  Breakdown? get figure => counted ?? breakdown;
 
   bool get complete => state == 'complete';
   bool get incomplete => state == 'incomplete';
@@ -173,8 +183,10 @@ class DaySummary {
     required this.noted,
     this.firstIn,
     this.lastOut,
+    this.unpaired = const [],
     this.holiday,
     this.leave,
+    this.lateAbsent = false,
   });
   factory DaySummary.fromJson(Json j) => DaySummary(
     date: (j['date'] as String?) ?? '',
@@ -188,8 +200,10 @@ class DaySummary {
     noted: j['noted'] == true,
     firstIn: _oi(j['first_in']),
     lastOut: _oi(j['last_out']),
+    unpaired: _list(j['unpaired'], Punch.fromJson),
     holiday: j['holiday'] as String?,
     leave: j['leave'] is Json ? LeaveKind.fromJson(j['leave'] as Json) : null,
+    lateAbsent: j['late_absent'] == true,
   );
   final String date;
   final JDate jalali;
@@ -199,11 +213,25 @@ class DaySummary {
   final bool isToday, provisional, noted;
   final List<String> issues;
   final int? firstIn, lastOut;
+
+  /// The punches without a pair, oldest first: an entry here lacks its exit, an exit its entry.
+  final List<Punch> unpaired;
   final String? holiday;
 
   /// The kind of a whole-day leave (`daily_leave`): daily, sick, women or unpaid, so it is named
   /// rather than always «روزانه»; null on other days and from an older core.
   final LeaveKind? leave;
+
+  /// Entered after the core start with no leave reaching the entry, a past day: the balance counts
+  /// it whole ([DayState.counted]) until a leave is filed (1405/09/25).
+  final bool lateAbsent;
+
+  /// The day needs a leave: its entry came after the core start with none reaching it.
+  bool get lateEntry => issues.contains('late_entry');
+
+  /// [DayState.counted] is a problem day's partial count (its whole pairs, or without the leave
+  /// that doesn't fit), not the whole day for a late entry.
+  bool get countedPartly => state.incomplete && state.counted != null && !lateAbsent;
 
   bool get workday => kind == DayKind.work || kind == DayKind.telework;
 }
@@ -291,6 +319,9 @@ class Policy {
     this.coreDouble = true,
     this.eveningLeave = true,
     this.gapFree = 5,
+    this.hourlyLeaveMax = 240,
+    this.lateEntryAbsent = true,
+    this.gapNeedsLeave = true,
   });
   factory Policy.fromJson(Json? j) => j == null
       ? const Policy()
@@ -306,10 +337,26 @@ class Policy {
           coreDouble: j['core_double'] != false,
           eveningLeave: j['evening_leave_enabled'] != false,
           gapFree: _i(j['gap_free']),
+          hourlyLeaveMax: j['hourly_leave_max'] == null ? 240 : _i(j['hourly_leave_max']),
+          lateEntryAbsent: j['late_entry_absent'] != false,
+          gapNeedsLeave: j['gap_needs_leave'] != false,
         );
   final int required, floatStart, coreStart, coreEnd, floatEnd, countFrom, countUntil;
   final int dailyLeave, gapFree;
+
+  /// The longest hourly leave (0 = no cap): a longer one is only warned of.
+  final int hourlyLeaveMax;
   final bool coreDouble, eveningLeave;
+
+  /// A past day entered after the core start counts whole until a leave is filed.
+  final bool lateEntryAbsent;
+
+  /// A break longer than [gapFree] in the floating hours, with no hourly leave over it, is a
+  /// `long_gap` problem (asked 1405/09/25); the day's figure doesn't change.
+  final bool gapNeedsLeave;
+
+  /// Whether a leave of [minutes] fits the hourly cap.
+  bool hourlyFits(int minutes) => hourlyLeaveMax == 0 || minutes <= hourlyLeaveMax;
 }
 
 /// The system's own figures for a day (gross, never netted).
@@ -389,6 +436,7 @@ class Today {
     this.assumedOut,
     this.provisional = false,
     this.notes = const [],
+    this.unpaired = const [],
   });
   factory Today.fromJson(Json j) => Today(
     date: (j['date'] as String?) ?? '',
@@ -406,6 +454,7 @@ class Today {
     assumedOut: _oi(j['assumed_out']),
     provisional: j['provisional'] == true,
     notes: (j['notes'] as List<dynamic>? ?? const []).map((e) => e as Json).toList(),
+    unpaired: _list(j['unpaired'], Punch.fromJson),
   );
   final String date;
   final JDate jalali;
@@ -425,11 +474,24 @@ class Today {
   /// What today's times mean (`dto::TimeNote`, tagged): before_float, late_in_core, …
   final List<Json> notes;
 
+  /// While today is incomplete for a punch without a pair: those punches, so the missing side is named.
+  final List<Punch> unpaired;
+
   bool get workday => kind == DayKind.work || kind == DayKind.telework;
 }
 
 class Issue {
-  const Issue({required this.jalali, required this.kind, this.firstIn, this.lastOut, this.leaveStart, this.leaveEnd});
+  const Issue({
+    required this.jalali,
+    required this.kind,
+    this.firstIn,
+    this.lastOut,
+    this.leaveStart,
+    this.leaveEnd,
+    this.unpaired = const [],
+    this.gaps = const [],
+    this.critical = false,
+  });
   factory Issue.fromJson(Json j) => Issue(
     jalali: JDate.fromJson(j['jalali'] as Json),
     kind: (j['kind'] as String?) ?? 'unknown',
@@ -437,17 +499,46 @@ class Issue {
     lastOut: _oi(j['last_out']),
     leaveStart: _oi(j['leave_start']),
     leaveEnd: _oi(j['leave_end']),
+    unpaired: _list(j['unpaired'], Punch.fromJson),
+    gaps: _list(j['gaps'], Span.fromJson),
+    critical: j['critical'] == true,
   );
   final JDate jalali;
 
   /// unpaired_punch, no_punches, invalid_leave, work_on_day_off, pending_request,
-  /// rejected_request, remote_not_entered, duplicate_leave, unknown.
+  /// rejected_request, remote_not_entered, duplicate_leave, late_entry, long_gap, unknown.
   final String kind;
   final int? firstIn, lastOut, leaveStart, leaveEnd;
 
+  /// For unpaired_punch: the punches without a pair, oldest first (an entry here lacks its exit).
+  final List<Punch> unpaired;
+
+  /// For long_gap: the breaks with no leave over them, in the floating hours.
+  final List<Span> gaps;
+
+  /// A figure stays wrong until it is fixed (the core's `IssueKind::critical`): the badge is red
+  /// while one of these is open, else yellow (1405/09/25).
+  final bool critical;
+
   /// About punches (the filter's «ترددها»), else about requests.
-  bool get aboutPunches =>
-      const {'unpaired_punch', 'no_punches', 'invalid_leave', 'work_on_day_off', 'remote_not_entered'}.contains(kind);
+  bool get aboutPunches => const {
+    'unpaired_punch',
+    'no_punches',
+    'invalid_leave',
+    'work_on_day_off',
+    'remote_not_entered',
+    'late_entry',
+    'long_gap',
+  }.contains(kind);
+}
+
+/// A stretch of a day, minutes since midnight (`dto::SpanDto`).
+class Span {
+  const Span(this.start, this.end);
+  factory Span.fromJson(Json j) => Span(_i(j['start']), _i(j['end']));
+  final int start, end;
+  int get length => end - start;
+  Json toJson() => {'start': start, 'end': end};
 }
 
 class PunchRequest {
@@ -610,12 +701,15 @@ class Status {
     this.birthdayPopup = true,
     this.birthdayDaysBefore = 7,
     this.womenDay = false,
+    this.disclaimerAccepted = false,
     this.notifyWomenDay = true,
     this.womenDayRemindDays = 3,
     this.acceptInvalidCerts = false,
     this.utcOffsetMinutes,
     this.lastSync,
     this.lastError,
+    this.reachable,
+    this.doNotDisturb = false,
   });
   factory Status.fromJson(Json j) => Status(
     username: (j['username'] as String?) ?? '',
@@ -657,10 +751,13 @@ class Status {
     birthdayPopup: j['birthday_popup'] != false,
     birthdayDaysBefore: _oi(j['birthday_days_before']) ?? 7,
     womenDay: j['women_day'] == true,
+    disclaimerAccepted: j['disclaimer_accepted'] == true,
     notifyWomenDay: j['notify_women_day'] != false,
     womenDayRemindDays: _oi(j['women_day_remind_days']) ?? 3,
     acceptInvalidCerts: j['accept_invalid_certs'] == true,
     utcOffsetMinutes: _oi(j['utc_offset_minutes']),
+    reachable: j['reachable'] as bool?,
+    doNotDisturb: j['do_not_disturb'] == true,
   );
   final String username, fullName, baseUrl, system, appVersion, requestReason;
 
@@ -673,6 +770,16 @@ class Status {
   final bool acceptInvalidCerts, closeOtherSession, leaveTypesListed, notifyRemote;
   final bool notifications, notifyDecisions, notifyBirthdays, notifyOwnBirthday, birthdayPopup;
   final bool womenDay, notifyWomenDay;
+
+  /// The core's config has the disclaimer in force accepted (`accept_disclaimer`).
+  final bool disclaimerAccepted;
+
+  /// The system answered the last call that went to it (sign-in, sync, sending, `ping`); false
+  /// when it failed for the network; null before the first try. The profile's dot.
+  final bool? reachable;
+
+  /// «مزاحم نشو» (config `do_not_disturb`): no reminders, and the profile's dot is red.
+  final bool doNotDisturb;
   final int? lastSync, utcOffsetMinutes;
   final String? lastError;
   final Policy policy;
@@ -956,7 +1063,7 @@ class Preview {
   final Map<String, DayState> days;
   final List<({JDate month, int before, int after})> periods;
 
-  static const warn = {'women_day_taken', 'sick_days_used'};
+  static const warn = {'women_day_taken', 'sick_days_used', 'hourly_leave_too_long'};
 
   /// Why a request can't go, in the desktop's words (`ui/src/send.rs::check_text`); empty = it can.
   static String text(String check) => switch (check) {
@@ -967,6 +1074,7 @@ class Preview {
     'day_off' => 'روز تعطیل است',
     'women_day_taken' => 'استعلاجی خانم‌های این دوره پیش‌تر گرفته شده؛ سامانه شاید نپذیرد',
     'sick_days_used' => 'استعلاجی امسال از سقفش می‌گذرد؛ سامانه شاید نپذیرد',
+    'hourly_leave_too_long' => 'مرخصی ساعتی از سقفش بیشتر است؛ سامانه شاید نپذیرد',
     'future' => 'این روز هنوز نرسیده',
     'later_than_now' => 'این ساعت هنوز نرسیده',
     'not_synced' => 'این روز هنوز از سامانه گرفته نشده',
@@ -1065,3 +1173,63 @@ const sounds = <(String, String, String)>[
 
 /// The sound the phone plays for [s]: `silent`, or a built-in id (a desktop's own file → punch).
 String soundOf(Status s) => !s.notifySound ? 'silent' : (sounds.any((e) => e.$1 == s.sound) ? s.sound : 'punch');
+
+/// One imagined day today, through the rules in effect (`dto::SimulationDto`, the core's
+/// `simulate_day`; named apart from Flutter's physics `Simulation`): judged as a work day that is
+/// over, so it says what Problems would raise and what the balance would take. Nothing is stored
+/// or sent.
+class SimDay {
+  const SimDay({
+    required this.state,
+    required this.policy,
+    this.arrival = 0,
+    this.departure = 0,
+    this.earliestExit,
+    this.balanceBefore = 0,
+    this.balanceAfter,
+    this.catchUpAfter,
+    this.issues = const [],
+    this.gaps = const [],
+    this.leaveUsed = 0,
+    this.leaveOverCap = false,
+  });
+  factory SimDay.fromJson(Json j) {
+    final c = j['catch_up_after'] as Json?;
+    return SimDay(
+      state: DayState.fromJson(j['state'] as Json),
+      policy: Policy.fromJson(j['policy'] as Json?),
+      arrival: _i(j['arrival']),
+      departure: _i(j['departure']),
+      earliestExit: _oi(j['earliest_exit']),
+      balanceBefore: _i(j['balance_before']),
+      balanceAfter: _oi(j['balance_after']),
+      catchUpAfter: c == null
+          ? null
+          : CatchUp(_i(c['days_left']), _i(c['per_day']), reachable: c['reachable'] as bool? ?? true),
+      issues: (j['issues'] as List<dynamic>? ?? const []).cast<String>(),
+      gaps: _list(j['gaps'], Span.fromJson),
+      leaveUsed: _i(j['leave_used']),
+      leaveOverCap: j['leave_over_cap'] == true,
+    );
+  }
+  final DayState state;
+  final Policy policy;
+  final int arrival, departure, balanceBefore, leaveUsed;
+  final int? earliestExit, balanceAfter;
+  final CatchUp? catchUpAfter;
+
+  /// What Problems would list for the day (`late_entry`, `long_gap`, `invalid_leave`, …).
+  final List<String> issues;
+
+  /// For `long_gap`: the breaks with no leave over them.
+  final List<Span> gaps;
+
+  /// An hourly leave longer than `hourly_leave_max`: warned of before sending.
+  final bool leaveOverCap;
+
+  /// Counted whole until a leave is filed: an entry after the core start.
+  bool get lateAbsent => state.complete && state.counted != null;
+
+  /// What the balance would take for the day: 0 for a whole-day leave.
+  int? get taken => state.dailyLeave ? 0 : state.figure?.result;
+}

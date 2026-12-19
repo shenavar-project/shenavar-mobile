@@ -490,7 +490,15 @@ class EdgeBlur extends StatelessWidget {
 }
 
 class TabSpec {
-  const TabSpec(this.label, this.icon, {this.activeIcon, this.badge, this.badgeColor, this.badgeNote = 'مورد'});
+  const TabSpec(
+    this.label,
+    this.icon, {
+    this.activeIcon,
+    this.badge,
+    this.badgeColor,
+    this.badgeTextColor,
+    this.badgeNote = 'مورد',
+  });
   final String label;
   final IconData icon;
 
@@ -501,6 +509,9 @@ class TabSpec {
   /// The badge's color: red (problems) unless given (the queue's count is the accent: waiting work,
   /// not a problem).
   final Color? badgeColor;
+
+  /// The figures' color: white unless given (dark on the problems' yellow, 1405/09/25).
+  final Color? badgeTextColor;
 
   /// What the count counts, for VoiceOver («۲ مورد», «۲ درخواست در صف»).
   final String badgeNote;
@@ -909,7 +920,7 @@ class _TabItemState extends State<_TabItem> with SingleTickerProviderStateMixin 
               child: Center(
                 child: Transform.translate(
                   offset: const Offset(-17, 0),
-                  child: CountBadge(n: spec.badge!, color: spec.badgeColor),
+                  child: CountBadge(n: spec.badge!, color: spec.badgeColor, textColor: spec.badgeTextColor),
                 ),
               ),
             ),
@@ -945,11 +956,12 @@ class MiniTab extends StatelessWidget {
 }
 
 /// A count on an icon (the tab bar's, a toolbar button's): it springs in, and springs again each
-/// time the number changes. Red unless `color` is given.
+/// time the number changes. Red unless `color` is given, white figures unless `textColor` is; a
+/// change of color (problems red to yellow) fades.
 class CountBadge extends StatelessWidget {
-  const CountBadge({super.key, required this.n, this.color});
+  const CountBadge({super.key, required this.n, this.color, this.textColor});
   final int n;
-  final Color? color;
+  final Color? color, textColor;
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
@@ -960,18 +972,20 @@ class CountBadge extends StatelessWidget {
       duration: const Duration(milliseconds: 420),
       curve: Curves.elasticOut,
       builder: (context, s, child) => Transform.scale(scale: s, child: child),
-      child: _BadgeBody(n: n, color: color ?? t.badge, t: t),
+      child: _BadgeBody(n: n, color: color ?? t.badge, text: textColor ?? const Color(0xFFFFFFFF), t: t),
     );
   }
 }
 
 class _BadgeBody extends StatelessWidget {
-  const _BadgeBody({required this.n, required this.color, required this.t});
+  const _BadgeBody({required this.n, required this.color, required this.text, required this.t});
   final int n;
-  final Color color;
+  final Color color, text;
   final Tokens t;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: const Duration(milliseconds: 300),
+    curve: Curves.easeOut,
     constraints: const BoxConstraints(minWidth: 18),
     height: 18,
     padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -980,7 +994,7 @@ class _BadgeBody extends StatelessWidget {
       widthFactor: 1,
       child: Text(
         _fa(n),
-        style: Type.body(t, size: 11, w: FontWeight.w700, c: const Color(0xFFFFFFFF)).copyWith(height: 1.1),
+        style: Type.body(t, size: 11, w: FontWeight.w700, c: text).copyWith(height: 1.1),
       ),
     ),
   );

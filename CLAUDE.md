@@ -89,6 +89,8 @@ isolate; `ShenavarApi` in `lib/data/api.dart` is the one seam; `lib/data/models.
     moving right is *next* (`swipeStep`), as «دوره بعد»'s chevron points. Off while the day panel is open; out of
     the semantics (a drag's scroll actions would merge a page into one node; screen readers use the bar and arrows).
     Every tab has one wrapper whatever its part (shown, leaving, swiped in, hidden), so none is rebuilt.
+    The tab bar takes the tab a swipe goes to as the finger lifts (`Shell._going`), and the slide counts as
+    settled at half a pixel: the store's tab waited for the spring's thousandth, about a second (report 1405/09/25).
 - **Name**: «Shenavar» is the app's title only, where the name stands alone: the launcher label
   (`android:label`, `CFBundleDisplayName`), the `CupertinoApp` title (Android's recent apps), the login's and
   About's big title, the intro's first slide, the mark's accessibility label and the Lock Screen widgets' bare
@@ -167,11 +169,45 @@ isolate; `ShenavarApi` in `lib/data/api.dart` is the one seam; `lib/data/models.
   clear look) and dark launch images; Android's adaptive icon has a night variant (`mipmap-night-anydpi-v26`)
   and the monochrome layer for themed icons. The in-app mark (`Mark`) follows the app's dark mode the same way.
   A layered Icon Composer file (`.icon`) needs a Mac and isn't made.
+- **The calendar's table** (asked 1405/09/28: "we have table view for the calendar in the desktop, do the same for
+  mobile too"): `LayoutSwitch` beside the headline swaps the month's cells for `CalendarTable`
+  (`lib/ui/calendar_table.dart`), the desktop's sheet: a search (`fold` in `fa.dart`, the desktop's: «۰۸:۳۰»,
+  «08:30» and «۸:۳۰» alike), the desktop's seven filters (`DayFilter`), the count, then a row a day in the desktop's
+  words (`DayRow` in `words.dart`). On the phone's width the date, status, entry, exit, hours and the signed result
+  keep a column each and the note goes under its row; nothing scrolls sideways (that drag is the shell's and the
+  period's). A row opens the day's panel, a long press its requests. Kept in prefs (`calendar_table`); the search
+  and filter stay while the calendar is open.
+- **The profile's dot** (asked 1405/09/28: "if I'm online … a little green circle …, if I'm not, show empty circle, and
+  if my do not disturb is enabled too, show red circle"; spec `docs/specs/2026-12-19-presence-dot-design.md`, the
+  desktop too): `PresenceDot` at the avatar's foot (`ProfileButton`), from `Store.presence`: red with «مزاحم نشو»
+  (the core's `do_not_disturb`, the profile sheet's switch; no reminders are scheduled) or the phone's own DND
+  (Android's interruption filter: `device_quiet`, and `quiet` on the channel when it changes; iOS's Focus isn't
+  read: it needs the Communication Notifications capability), green while the core's `reachable` is true (the
+  system answered the last call: sign-in, sync, sending, `ping`), else an empty ring. `ping` (the connection test
+  of the saved address, no sign-in) every five minutes while the app is in front and on return; a failed sync
+  reads the status again. Status colors, ringed in the page's color.
 - No background sync: the phone syncs on opening, on pull-to-refresh and when it comes back to the foreground, so
   only the reminders it can schedule itself exist (leave time and its heads-up, from Today's figures).
 - **Periods**: the period today is in is the core's `status.period` (`Store.todayPeriod`; with pay periods from the
   21st, 21 Azar is in Dey's), else today's Jalali month. The calendar and تراز go to any period either way, as the
   desktop's arrows (report 1405/09/21: the phone stopped at its own idea of "today's" period, one behind).
+- **Widgets in the skin** (asked 1405/09/28: "apply themes to widgets too, … if it's winter theme, use snow and tree
+  on the snow and snowman, or for windows xp, use windows xp official wallpaper and etc."; spec
+  `docs/specs/2026-12-19-disclaimer-text-calendar-table-themed-widgets-design.md`): every skin but the default has a
+  scene, painted in Dart (`lib/theme/widget_scenes.dart`, square for the small widgets and wide for the medium, light and
+  dark) and its colors (`widgetLook`, with a veil inside the ring so the worked time reads over any art); `Store.publishWidgetScene` sends the four PNGs and both looks on `widget_scene`
+  at start and after a skin change (debounced, skipped when prefs' `widget_scene` already names the skin and
+  `sceneRevision`: raise it when a drawing changes). The native side only shows them: Android keeps them in
+  `files/widget_scene/` and `shenavar_widget_look` (not the lines' prefs, which `save` clears), draws each widget at its
+  own size (the scene of the nearer shape, cropped to fill from its bottom left, at most 720 px, its corners), and on
+  12+ sends the scene, ring, week and text colors as day/night pairs, so the launcher switches them with the phone;
+  iOS keeps them in the group's `scene/` and `widget_look`, and puts the scene in `containerBackground` only where the
+  system shows it (`showsWidgetContainerBackground`, full color). Drawn, never a photograph or a logo: XP's is a green
+  hill under a blue sky, not Microsoft's «Bliss». Busy art keeps to the edges and the lower left, a medium's prop to
+  the gap between its ring column and its lines (`propX`, for launchers' 1.7:1 as well as the scene's 2.1:1); the widgets test
+  measures the ink's contrast where the lines and the rings sit (`test/widget_scenes_test.dart`, `SHOTS=1` writes every skin's
+  widgets to `build/shots/widgets/`). Status colors stay the app's (light ink takes their dark-mode ones).
+  «ابزارک‌ها با سبک» in «ظاهر» (prefs `widget_skin`, on) turns it off.
 - Widgets (artboard 10) only show what the app last wrote (already formatted); they never call the core and never
   send. «یادداشت خروج» opens the app, which notes the time locally, as the desktop's tray does, and shows only
   where the core would take the note. A load that fails keeps their last lines (only signing out writes "signed
@@ -181,6 +217,21 @@ isolate; `ShenavarApi` in `lib/data/api.dart` is the one seam; `lib/data/models.
   granted (`AppGroup`, in both Swift files: the built name, else the one in `embedded.mobileprovision` or
   `ALTAppGroups`; a sideloading tool may add its team's id), and say so when there is none; the report's client
   line names it (report 1405/09/21: under Sideloadly they said «وارد شناور شو» while signed in).
+- **The disclaimer** (`lib/ui/disclaimer.dart`, 1405/09/25; the rule is the core's): after a fresh install's intro
+  and before the login, or before the tabs, `_Root` shows only `DisclaimerPage` until prefs' `disclaimer` reaches
+  `disclaimerRevision` (in step with the core's `dto::DISCLAIMER_REVISION`; the screens test accepts it on the real
+  core). Prefs keep it because the demo's core is fresh each time; `accept_disclaimer` writes the core's config too,
+  and a core that has it fills prefs at boot. Until then `Store.refresh` and `scheduleReminders` do nothing.
+  «نمی‌پذیرم» shows why; Android offers «بستن شناور» (`SystemNavigator.pop`), iOS stays on that screen.
+  «می‌پذیرم» opens after `disclaimerWait` (10) seconds in front, counted on it with a bar under it. The text is the
+  user's own, word for word, in its formal register (asked 1405/09/28: "for disclaimer use this text instead"; it
+  overrides the «تو» rule): `disclaimerTitle` over five points, the same as the desktop's but for the last one's way
+  to report, shaking the phone or Settings' «گزارش مشکل», where the desktop's names the flag (revision 3).
+- **«امتحان کن»** (`lib/ui/simulator.dart`, `SimulatorPage`, 1405/09/25): the desktop's Help panel as a page,
+  from Settings (beside «راهنما») and the top of the Guide. Chips for the day's kind and presets, sliders for entry
+  and exit (a press on the time opens `pickTime`), breaks and hourly leaves as rows with two times and a remove
+  button, the day panel's bar (`TimelinePainter`), what Problems would say and the formula; the core's
+  `simulate_day` answers each change (a slider waits 90 ms). The model is `SimDay`: Flutter has a `Simulation`.
 - Notification permission is asked once, the first time there is a reminder to schedule (reminders are on
   by default), and again when the Settings switch is turned on.
 - The app's icon is the desktop's (`assets/brand/source.png`, a clock floating on a wave); `make icons` makes the

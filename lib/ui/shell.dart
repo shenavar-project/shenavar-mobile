@@ -66,6 +66,10 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
   int? _peek;
   bool _swiped = false;
 
+  /// The tab a swipe has let go toward, while its page settles: the bar shows it at once (report
+  /// 1405/09/25: "when I change the screen, the bottom navbar doesn't change icon instantly").
+  int? _going;
+
   /// The tabs in the bar's order, as the last build had them (experiments hide some).
   List<int> _ids = const [];
 
@@ -140,6 +144,8 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
 
   void _dragStart(DragStartDetails _) {
     _slide.stop();
+    // Caught again before it settled: the finger decides afresh.
+    if (_going != null) setState(() => _going = null);
   }
 
   void _dragUpdate(DragUpdateDetails d, double width) {
@@ -168,6 +174,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
       return;
     }
     HapticFeedback.selectionClick();
+    setState(() => _going = next);
     _settle(x.sign * width, v, still, () {
       // The tab beside is now where the page was: shown as it is, no second animation.
       _swiped = true;
@@ -183,7 +190,16 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     }
     _slide
         .animateWith(
-          SpringSimulation(const SpringDescription(mass: 1, stiffness: 300, damping: 30), _slide.value, to, velocity),
+          // Done once it rests to the eye (half a pixel), not the default thousandth: until then the
+          // page coming in can't be tapped and the store's tab doesn't move.
+          SpringSimulation(
+            const SpringDescription(mass: 1, stiffness: 300, damping: 30),
+            _slide.value,
+            to,
+            velocity,
+            snapToEnd: true,
+            tolerance: const Tolerance(distance: .5, velocity: 20),
+          ),
         )
         .whenCompleteOrCancel(() {
           if (mounted && (_slide.value - to).abs() < 1.5) done();
@@ -192,6 +208,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
 
   void _switched() {
     final next = _store!.tab.value;
+    _going = null;
     if (next == _shown) return;
     if (_swiped || _peek != null) {
       // Arrived by a swipe (or a tap during one): the page beside is already in place.
@@ -270,13 +287,30 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     final store = AppScope.of(context);
     final prefs = PrefsScope.of(context);
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final open = store.issues.where((i) => i.kind != 'pending_request').length;
+    final openIssues = store.issues.where((i) => i.kind != 'pending_request');
+    final open = openIssues.length;
+    // Red while one leaves a figure wrong, else yellow with dark figures (asked 1405/09/25: "if it is
+    // the critical issue, show it with red color notification, and if it doesn't show it with yellow").
+    final critical = openIssues.any((i) => i.critical);
+    final inToday = prefs.on(Exp.problemsInToday);
     // «افزودن به صف»: the queue's count on the icon that leads to it (asked 1405/09/17).
     final queued = SendQueue.count;
     final inCalendar = prefs.on(Exp.requestsInCalendar);
     final t = Tokens.of(context);
+    final problemColor = critical ? t.badge : t.yellow;
+    final problemText = critical ? null : const Color(0xFF3D2E00);
+    final problemNote = critical ? 'مشکل، دست‌کم یکی مهم' : 'هشدار';
     final specs = <int, TabSpec>{
-      tabToday: const TabSpec('امروز', CupertinoIcons.clock, activeIcon: CupertinoIcons.clock_fill),
+      // With the problems under Today's ring (an experiment), their count rides on Today.
+      tabToday: TabSpec(
+        'امروز',
+        CupertinoIcons.clock,
+        activeIcon: CupertinoIcons.clock_fill,
+        badge: inToday ? open : null,
+        badgeColor: problemColor,
+        badgeTextColor: problemText,
+        badgeNote: problemNote,
+      ),
       tabCalendar: TabSpec(
         'تقویم',
         CupertinoIcons.calendar,
@@ -287,12 +321,15 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
         badgeNote: 'درخواست در صف',
       ),
       tabBalance: const TabSpec('تراز', CupertinoIcons.chart_bar, activeIcon: CupertinoIcons.chart_bar_fill),
-      if (!prefs.on(Exp.problemsInToday))
+      if (!inToday)
         tabProblems: TabSpec(
           'مشکلات',
           CupertinoIcons.exclamationmark_triangle,
           activeIcon: CupertinoIcons.exclamationmark_triangle_fill,
           badge: open,
+          badgeColor: problemColor,
+          badgeTextColor: problemText,
+          badgeNote: problemNote,
         ),
       if (!inCalendar)
         tabRequests: TabSpec(
@@ -477,13 +514,13 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
                           key: const ValueKey('mini'),
                           alignment: AlignmentDirectional.centerStart,
                           child: MiniTab(
-                            spec: specs[_shown] ?? specs[tabToday]!,
+                            spec: specs[_going ?? _shown] ?? specs[tabToday]!,
                             onTap: () => Shell.minimized.value = false,
                           ),
                         )
                       : GlassTabBar(
                           key: const ValueKey('bar'),
-                          index: ids.indexOf(_shown).clamp(0, ids.length - 1),
+                          index: ids.indexOf(_going ?? _shown).clamp(0, ids.length - 1),
                           onSelect: (i) {
                             // The tab already shown, tapped again: back to its top.
                             if (ids[i] == _shown) TabPage.retap.value++;

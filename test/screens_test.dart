@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shenavar/app.dart';
+import 'package:shenavar/core/fa.dart' show fa;
 import 'package:shenavar/data/core.dart' show ApiError;
 import 'package:shenavar/data/models.dart';
 import 'package:shenavar/data/update.dart';
@@ -18,14 +19,19 @@ import 'package:shenavar/ui/art.dart';
 import 'package:shenavar/state/prefs.dart';
 import 'package:shenavar/state/store.dart';
 import 'package:shenavar/ui/brand.dart';
+import 'package:shenavar/ui/day_panel.dart';
+import 'package:shenavar/ui/disclaimer.dart';
 import 'package:shenavar/ui/forms.dart';
 import 'package:shenavar/ui/lock.dart';
 import 'package:shenavar/ui/look.dart';
 import 'package:shenavar/ui/party.dart' show partyOpensByItself;
+import 'package:shenavar/ui/profile.dart' show ProfileButton;
 import 'package:shenavar/ui/rules.dart';
 import 'package:shenavar/ui/settings.dart';
+import 'package:shenavar/ui/simulator.dart';
 import 'package:shenavar/ui/send.dart';
 import 'package:shenavar/ui/shell.dart';
+import 'package:shenavar/theme/glass.dart' show CountBadge;
 import 'package:shenavar/ui/widgets.dart' show Header, Toggle;
 
 Future<void> _fonts() async {
@@ -120,6 +126,13 @@ void _test(String name, Future<void> Function(WidgetTester) body) => testWidgets
   }
 });
 
+/// The avatar's label says [words] (its Semantics widget: the sheet over it blocks the page's
+/// semantics tree, which `bySemanticsLabel` reads).
+Finder _avatarSays(String words) => find.byWidgetPredicate(
+  (w) => w is Semantics && (w.properties.label ?? '').startsWith('پروفایل') && w.properties.label!.endsWith(words),
+  skipOffstage: false,
+);
+
 void main() {
   setUpAll(_fonts);
   setUpAll(() => partyOpensByItself = false);
@@ -176,6 +189,21 @@ void main() {
       await tester.tap(find.bySemanticsLabel(RegExp('پروفایل')).first);
       await _settle(tester);
       await _shot(tester, '08-profile-$mode');
+      // The presence dot (on the avatar, under the sheet): the demo's system answered the sign-in.
+      expect(_avatarSays('به سامانه وصلی'), findsOneWidget);
+      // «مزاحم نشو»: the core keeps it, the dot turns red, and it comes off again.
+      final store = AppScope.of(tester.element(find.byType(ProfileButton)));
+      await tester.tap(find.byType(Toggle).first);
+      await _settle(tester);
+      expect(store.status?.doNotDisturb, isTrue);
+      expect(store.presence, Presence.quiet);
+      expect(_avatarSays('مزاحم نشو روشن است'), findsOneWidget);
+      expect(find.text('یادآوری‌های شناور نمی‌آیند.'), findsOneWidget);
+      await _shot(tester, '08-profile-quiet-$mode');
+      await tester.tap(find.byType(Toggle).first);
+      await _settle(tester);
+      expect(store.status?.doNotDisturb, isFalse);
+      expect(store.presence, Presence.online);
       // One guide, not one per tab.
       expect(find.text('راهنما'), findsOneWidget);
       expect(find.text('راهنمای صفحه‌ها'), findsNothing);
@@ -206,6 +234,31 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.bySemanticsLabel(RegExp('درخواست در صف')), findsNothing);
+    });
+
+    // Red while a problem leaves a figure wrong, yellow for warnings only; with the problems under
+    // Today, the count rides on Today's tab (asked 1405/09/25).
+    _test('problems badge · $mode', (tester) async {
+      final store = await _boot(tester, b, persona: 'missing');
+      final open = store.issues.where((i) => i.kind != 'pending_request').toList();
+      expect(open, isNotEmpty);
+      final critical = open.any((i) => i.critical);
+      // A missing punch is one of the critical kinds.
+      expect(open.where((i) => i.kind == 'unpaired_punch' || i.kind == 'no_punches').every((i) => i.critical), isTrue);
+      final note = critical ? 'مشکل، دست‌کم یکی مهم' : 'هشدار';
+      expect(find.bySemanticsLabel(RegExp('مشکلات، ${open.length} $note')), findsOneWidget);
+      final badges = tester.widgetList<CountBadge>(find.byType(CountBadge)).where((c) => c.n == open.length);
+      expect(badges, isNotEmpty);
+      // Dark figures only on the yellow.
+      expect(badges.first.textColor == null, critical);
+      await _shot(tester, '04-problems-badge-$mode');
+    });
+
+    _test('problems badge on Today · $mode', (tester) async {
+      final store = await _boot(tester, b, persona: 'missing', experiments: [Exp.problemsInToday]);
+      final open = store.issues.where((i) => i.kind != 'pending_request').toList();
+      final note = open.any((i) => i.critical) ? 'مشکل، دست‌کم یکی مهم' : 'هشدار';
+      expect(find.bySemanticsLabel(RegExp('امروز، ${open.length} $note')), findsOneWidget);
     });
 
     _test('one guide · $mode', (tester) async {
@@ -256,6 +309,50 @@ void main() {
         await tester.pump();
         await _shot(tester, '$name-$mode');
       }
+    });
+
+    // The calendar's table (asked 1405/09/28: the desktop's sheet on the phone): the switch beside
+    // the headline, searched and filtered, a row opening the day's panel; kept in prefs.
+    _test('calendar table · $mode', (tester) async {
+      final store = await _boot(tester, b);
+      store.tab.value = 1;
+      await _settle(tester);
+      expect(Prefs.instance.calendarTable, isFalse);
+      await tester.tap(find.bySemanticsLabel('نمایش جدولی'));
+      await _settle(tester);
+      expect(Prefs.instance.calendarTable, isTrue);
+      final days = store.current!.days.length;
+      expect(find.text('${fa(days)} روز'), findsOneWidget);
+      await _shot(tester, '02-calendar-table-$mode');
+      // Only the days off: the count says how many of the period's.
+      await tester.tap(find.text('تعطیل').first);
+      await _settle(tester);
+      final off = store.current!.days.where((d) => d.state.off).length;
+      expect(find.text('${fa(off)} روز از ${fa(days)}'), findsOneWidget);
+      // A search no day has: why, and the way back.
+      await tester.tap(find.text('همه'));
+      await tester.enterText(find.byType(CupertinoSearchTextField), 'zzz');
+      await _settle(tester);
+      expect(find.text('روزی با «zzz» پیدا نشد.'), findsOneWidget);
+      await tester.tap(find.text('پاک کردن فیلترها'));
+      await _settle(tester);
+      expect(find.text('${fa(days)} روز'), findsOneWidget);
+      // Today's date, written as in the system, finds its row alone, which opens the day's panel.
+      await tester.enterText(find.byType(CupertinoSearchTextField), '۱۴۰۵/۰۷/۱۹');
+      await _settle(tester);
+      expect(find.text('${fa(1)} روز از ${fa(days)}'), findsOneWidget);
+      await _shot(tester, '02-calendar-table-search-$mode');
+      await tester.tap(find.bySemanticsLabel(RegExp('^یکشنبه ۱۹ مهر')));
+      await _settle(tester);
+      expect(find.byType(DayPanel), findsOneWidget);
+      // And back to the month, then to the cells.
+      await tester.tap(find.text('ماه'));
+      await _settle(tester);
+      expect(find.byType(DayPanel), findsNothing);
+      await tester.tap(find.bySemanticsLabel('نمایش خانه‌خانه'));
+      await _settle(tester);
+      expect(Prefs.instance.calendarTable, isFalse);
+      expect(find.byType(CupertinoSearchTextField), findsNothing);
     });
 
     _test('today\'s period is the core\'s, and the calendar goes past it · $mode', (tester) async {
@@ -696,6 +793,97 @@ void main() {
         await _shot(tester, '13-skin-$id-$mode');
         expect(find.text('امروز'), findsWidgets);
       }
+    });
+
+    // The disclaimer before the tabs (1405/09/25): nothing else until it is accepted, then the
+    // tabs; the core's config keeps it too.
+    _test('disclaimer · $mode', (tester) async {
+      final store = await _boot(tester, b);
+      Prefs.instance.disclaimer = 0;
+      await _settle(tester);
+      expect(find.byType(DisclaimerPage), findsOneWidget);
+      expect(find.byType(Shell), findsNothing);
+      // «می‌پذیرم» counts down from ten seconds (1405/09/25) and waits for the switch. The points come
+      // first: the buttons are below them.
+      final counting = find.textContaining('می‌پذیرم · ');
+      expect(counting, findsOneWidget);
+      await tester.ensureVisible(_toggle('خواندم و می‌پذیرم'));
+      await tester.pump();
+      await tester.tap(_toggle('خواندم و می‌پذیرم'));
+      await tester.pump();
+      await tester.ensureVisible(counting);
+      await tester.pump();
+      await tester.tap(counting);
+      await tester.pump();
+      expect(find.byType(DisclaimerPage), findsOneWidget);
+      expect(Prefs.instance.disclaimerOk, isFalse, reason: 'not before the ten seconds');
+      // A shot takes 4.6 s of the test's clock: one while it counts, the top once it's done.
+      await _shot(tester, '00-disclaimer-wait-$mode');
+      expect(counting, findsOneWidget);
+      for (var i = 0; i < disclaimerWait; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await _settle(tester);
+      expect(counting, findsNothing);
+      await tester.ensureVisible(find.text(disclaimerTitle));
+      await _shot(tester, '00-disclaimer-$mode');
+      // Declining and reading again doesn't start the wait over.
+      await tester.ensureVisible(find.text('نمی‌پذیرم'));
+      await tester.pump();
+      await tester.tap(find.text('نمی‌پذیرم'));
+      await _settle(tester);
+      expect(find.text('بدون پذیرفتن نمی‌شود'), findsOneWidget);
+      await tester.tap(find.text('خواندن دوباره'));
+      await _settle(tester);
+      expect(counting, findsNothing);
+      await tester.ensureVisible(find.text('می‌پذیرم'));
+      await tester.pump();
+      await tester.tap(find.text('می‌پذیرم'));
+      for (var i = 0; i < 20 && !Prefs.instance.disclaimerOk; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      for (var i = 0; i < 20 && store.status?.disclaimerAccepted != true; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await _settle(tester);
+      expect(Prefs.instance.disclaimerOk, isTrue);
+      expect(store.status?.disclaimerAccepted, isTrue, reason: 'the core takes disclaimerRevision');
+      expect(find.byType(Shell), findsOneWidget);
+    });
+
+    // «امتحان کن» on the real core: a day with an hour out at noon raises the break warning.
+    _test('simulator · $mode', (tester) async {
+      await _boot(tester, b);
+      final ctx = tester.element(find.byType(Shell));
+      push(ctx, const SimulatorPage());
+      for (var i = 0; i < 10 && find.text('در «مشکلات»').evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await _settle(tester);
+      await _shot(tester, '14-simulator-$mode');
+      expect(find.text('روز کاری'), findsOneWidget);
+      // The presets scroll sideways: bring this one into view first.
+      await tester.ensureVisible(find.text('یک ساعت بیرون'));
+      await tester.pump();
+      await tester.tap(find.text('یک ساعت بیرون'));
+      for (var i = 0; i < 10 && find.textContaining('مرخصی ساعتی می‌خواهد').evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await _settle(tester);
+      expect(find.textContaining('مرخصی ساعتی می‌خواهد'), findsOneWidget);
+      await _shot(tester, '14-simulator-break-$mode');
+      await tester.ensureVisible(find.text('مرخصی روزانه'));
+      await tester.pump();
+      await tester.tap(find.text('مرخصی روزانه'));
+      for (var i = 0; i < 10 && find.text('این روز مرخصی است: نه کسری، نه اضافه‌کار').evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('این روز مرخصی است: نه کسری، نه اضافه‌کار'), findsOneWidget);
     });
 
     _test('rules · $mode', (tester) async {
